@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to FlexSplit follow [Semantic Versioning](https://semver.org/) and [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- `axum` HTTP REST API (`/health`, `/program`, `/sessions`, `/sessions/{week}/{day_key}`, `/sync`).
+- CORS middleware driven by `CORS_ALLOWED_ORIGINS`.
+- Optional constant-time `Authorization: Bearer <API_AUTH_TOKEN>` middleware on data routes.
+- Root `VERSION` file and `CHANGELOG.md` for SemVer release tracking.
+
+## [0.1.0] - 2026-12-21
+
+### Added
+- Initial public repository structure with `.env.example`, `.gitignore`, `README.md`, and generic multi-profile JSON templates.
+- Rust backend crate (`flex-split-backend`) with `.env` configuration loader, profile-agnostic `serde` models, `SessionStore` trait, atomic `JsonSessionStore` with UTF-8 BOM tolerance, and LWW UTC `merge_sessions`.
