@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "program_name": "Sample 4x Upper/Lower Multi-Profile Program",
+  "available_profiles": [
+    {
+      "key": "gym",
+      "label": "Commercial Gym"
+    },
+    {
+      "key": "calisthenics",
+      "label": "Calisthenics"
+    }
+  ],
+  "weeks": [
+    {
+      "week": 1,
+      "days": [
+        {
+          "day_key": "upper1",
+          "label": "Upper Body 1",
+          "profiles": {
+            "gym": [
+              {
+                "id": "w1_upper1_gym_0",
+                "name": "Incline Dumbbell Press",
+                "warmup_sets": "1-2",
+                "working_sets": 2,
+                "target_reps": "8-12",
+                "mode": null,
+                "target_rpe": "8-9",
+                "rest": "~2-3 MINS",
+                "sub1": "Machine Chest Press",
+                "sub2": "Push-Up",
+                "notes": "Control the lowering phase and pause briefly at the bottom."
+              },
+              {
+                "id": "w1_upper1_gym_1",
+                "name": "Seated Cable Row",
+                "warmup_sets": "1-2",
+                "working_sets": 2,
+                "target_reps": "10-12",
+                "mode": null,
+                "target_rpe": "8-9",
+                "rest": "~2 MINS",
+                "sub1": "Chest-Supported Row",
+                "sub2": "Dumbbell Row",
+                "notes": "Squeeze shoulder blades together at the peak contraction."
+              }
+            ],
+            "calisthenics": [
+              {
+                "id": "w1_upper1_calisthenics_0",
+                "name": "Ring Push-Up",
+                "warmup_sets": "1-2",
+                "working_sets": 2,
+                "target_reps": "8-12",
+                "mode": "3-1-1 tempo",
+                "target_rpe": "8-9",
+                "rest": "~2-3 MINS",
+                "sub1": "Weighted Push-Up",
+                "sub2": "Parallel Bar Dip",
+                "notes": "Keep core braced and turn rings slightly out at the top."
+              },
+              {
+                "id": "w1_upper1_calisthenics_1",
+                "name": "Inverted Row",
+                "warmup_sets": "1-2",
+                "working_sets": 2,
+                "target_reps": "10-12",
+                "mode": null,
+                "target_rpe": "8-9",
+                "rest": "~2 MINS",
+                "sub1": "Pull-Up",
+                "sub2": "Band Row",
+                "notes": "Maintain a straight body line from heels to shoulders."
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

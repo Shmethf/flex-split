@@ -1,0 +1,33 @@
+# Rust backend
+backend/target/
+**/*.rs.bk
+
+# Flutter and Dart client
+app/.dart_tool/
+app/.packages
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/android/.gradle/
+app/android/local.properties
+app/android/app/debug/
+app/android/app/profile/
+app/android/app/release/
+*.apk
+*.aab
+*.ipa
+
+# Local personal workout logs, exported program data, and secrets
+data/program.json
+data/workout_log.json
+.env
+.env.local
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

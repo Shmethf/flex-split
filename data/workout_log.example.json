@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "sessions": {
+    "w1_upper1": {
+      "week": 1,
+      "day_key": "upper1",
+      "profile": "calisthenics",
+      "date": "2026-01-05",
+      "start_time": "18:00",
+      "updated_at": "2026-01-05T10:30:00Z",
+      "session_notes": "Sample multi-profile session log entry.",
+      "exercises": [
+        {
+          "exercise_name": "Ring Push-Up",
+          "profile_override": null,
+          "target": "2 x 8-12",
+          "mode": "3-1-1 tempo",
+          "load_text": "BW",
+          "reps_text": "10, 11",
+          "sets": [
+            {
+              "set_number": 1,
+              "load_kg": null,
+              "reps": 10,
+              "is_drop_set": false
+            },
+            {
+              "set_number": 2,
+              "load_kg": null,
+              "reps": 11,
+              "is_drop_set": false
+            }
+          ],
+          "rpe": "8-9",
+          "notes": null
+        },
+        {
+          "exercise_name": "Seated Cable Row",
+          "profile_override": "gym",
+          "target": "2 x 10-12",
+          "mode": null,
+          "load_text": "45 kg",
+          "reps_text": "12, 11",
+          "sets": [
+            {
+              "set_number": 1,
+              "load_kg": 45.0,
+              "reps": 12,
+              "is_drop_set": false
+            },
+            {
+              "set_number": 2,
+              "load_kg": 45.0,
+              "reps": 11,
+              "is_drop_set": false
+            }
+          ],
+          "rpe": "8-9",
+          "notes": "Example per-exercise profile override."
+        }
+      ]
+    }
+  }
+}
