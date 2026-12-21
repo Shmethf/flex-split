@@ -12,6 +12,6 @@ void main() {
     expect(find.text('FlexSplit'), findsOneWidget);
     expect(find.text('Schedule'), findsOneWidget);
     expect(find.text('Progress'), findsOneWidget);
-    expect(find.text('Schedule Grid'), findsOneWidget);
+    expect(find.text('No program loaded yet'), findsOneWidget);
   });
 }

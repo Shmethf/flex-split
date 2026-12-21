@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'screens/schedule_grid_screen.dart';
 import 'state/tracker_controller.dart';
 import 'theme/app_theme.dart';
 import 'widgets/settings_dialog.dart';
@@ -82,13 +83,7 @@ class _HomeShellState extends State<_HomeShell> {
               _StatusBanner(controller: ctrl),
               Expanded(
                 child: _selectedIndex == 0
-                    ? _OverviewPlaceholder(
-                        title: 'Schedule Grid',
-                        subtitle: ctrl.program == null
-                            ? 'Connect to your server or configure Settings to load your program.'
-                            : '${ctrl.program!.programName}: ${ctrl.program!.weeks.length} weeks loaded, '
-                                  '${ctrl.workoutLog.sessions.length} sessions logged.',
-                      )
+                    ? ScheduleGridScreen(controller: ctrl)
                     : _OverviewPlaceholder(
                         title: 'Progress Charts',
                         subtitle:

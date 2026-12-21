@@ -11,6 +11,7 @@ All notable changes to FlexSplit follow [Semantic Versioning](https://semver.org
 - Root `VERSION` file and `CHANGELOG.md` for SemVer release tracking.
 - Optional `MARKDOWN_EXPORT_DIR` atomic session markdown exporter with path-traversal protection and `POST_SYNC_HOOK` command runner.
 - Flutter client scaffold (`app/`) for Windows and Android with profile-agnostic Dart models, offline `SharedPreferences` cache, HTTP sync client, Settings dialog, and Material 3 dark theme.
+- Unified multi-profile schedule grid (`ScheduleGridScreen`) with dynamic color-coded profile legend, completion progress bar, responsive week cards, pending-sync indicators, and day preview sheet.
 
 ## [0.1.0] - 2026-12-21
 
