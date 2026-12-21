@@ -4,6 +4,7 @@ import '../models/workout_models.dart';
 import '../state/tracker_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/settings_dialog.dart';
+import 'session_logger_screen.dart';
 
 class ScheduleGridScreen extends StatelessWidget {
   const ScheduleGridScreen({super.key, required this.controller});
@@ -149,144 +150,22 @@ class ScheduleGridScreen extends StatelessWidget {
             sessions: sessions,
             pendingKeys: pendingKeys,
             resolveProfile: (key) => _resolveProfile(metaMap, key),
-            onDayTap: (day, record) {
-              _showDayPreviewSheet(
-                context,
-                program: program,
-                week: week.week,
-                day: day,
-                record: record,
-                resolveProfile: (key) => _resolveProfile(metaMap, key),
+            onDayTap: (day, _) {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SessionLoggerScreen(
+                    controller: controller,
+                    program: program,
+                    week: week.week,
+                    day: day,
+                  ),
+                ),
               );
             },
           ),
           const SizedBox(height: 12),
         ],
       ],
-    );
-  }
-
-  void _showDayPreviewSheet(
-    BuildContext context, {
-    required ProgramData program,
-    required int week,
-    required DaySpec day,
-    required SessionRecord? record,
-    required _ProfileMeta Function(String key) resolveProfile,
-  }) {
-    final fallbackProfileKey = program.availableProfiles.isNotEmpty
-        ? program.availableProfiles.first.key
-        : (day.profiles.keys.isNotEmpty ? day.profiles.keys.first : '');
-    final activeProfileKey = record?.profile ?? fallbackProfileKey;
-    final meta = resolveProfile(activeProfileKey);
-    final prescribed = day.profiles[activeProfileKey] ?? const [];
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF1E293B),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Week $week - ${day.label}',
-                          style: Theme.of(sheetContext).textTheme.titleLarge,
-                        ),
-                      ),
-                      _ProfileBadge(label: meta.label, color: meta.color),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    record != null
-                        ? 'Logged on ${record.date}${record.startTime != null ? ' at ${record.startTime}' : ''}'
-                        : 'Pending session (previewing ${meta.label})',
-                    style: Theme.of(sheetContext).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 16),
-                  if (record != null) ...[
-                    for (final ex in record.exercises)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    ex.exerciseName,
-                                    style: Theme.of(sheetContext)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(fontWeight: FontWeight.w600),
-                                  ),
-                                  Text(
-                                    ex.target ?? '-',
-                                    style: Theme.of(sheetContext)
-                                        .textTheme
-                                        .bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              '${ex.repsText} @ ${ex.loadText}',
-                              style: Theme.of(sheetContext).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (record.sessionNotes != null &&
-                        record.sessionNotes!.trim().isNotEmpty) ...[
-                      const Divider(),
-                      Text(
-                        record.sessionNotes!,
-                        style: Theme.of(sheetContext).textTheme.bodySmall,
-                      ),
-                    ],
-                  ] else ...[
-                    for (final ex in prescribed)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                ex.name,
-                                style: Theme.of(sheetContext)
-                                    .textTheme
-                                    .bodyMedium,
-                              ),
-                            ),
-                            Text(
-                              '${ex.workingSets ?? '-'} x ${ex.targetReps ?? '-'}',
-                              style: Theme.of(sheetContext).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -519,7 +398,7 @@ class _DayTile extends StatelessWidget {
                 const _ProfileBadge(label: 'Pending', color: Color(0xFF64748B)),
                 const SizedBox(height: 6),
                 Text(
-                  'Tap to preview',
+                  'Tap to log',
                   style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: const Color(0xFF64748B)),
                 ),

@@ -146,6 +146,7 @@ void main() {
     await tester.tap(find.text('Upper Body 1'));
     await tester.pumpAndSettle();
     expect(find.text('Week 1 - Upper Body 1'), findsOneWidget);
-    expect(find.text('10, 11 @ BW'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Ring Push-Up'), findsOneWidget);
   });
 }
