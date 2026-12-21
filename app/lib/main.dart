@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'screens/progress_charts_screen.dart';
 import 'screens/schedule_grid_screen.dart';
 import 'state/tracker_controller.dart';
 import 'theme/app_theme.dart';
@@ -84,11 +85,7 @@ class _HomeShellState extends State<_HomeShell> {
               Expanded(
                 child: _selectedIndex == 0
                     ? ScheduleGridScreen(controller: ctrl)
-                    : _OverviewPlaceholder(
-                        title: 'Progress Charts',
-                        subtitle:
-                            '${ctrl.workoutLog.sessions.length} sessions cached locally for progression tracking.',
-                      ),
+                    : ProgressChartsScreen(controller: ctrl),
               ),
             ],
           ),
@@ -141,39 +138,6 @@ class _StatusBanner extends StatelessWidget {
             child: Text(message, style: Theme.of(context).textTheme.bodySmall),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _OverviewPlaceholder extends StatelessWidget {
-  const _OverviewPlaceholder({required this.title, required this.subtitle});
-
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                Text(
-                  subtitle,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
