@@ -4,6 +4,7 @@ import 'package:flex_split/models/workout_models.dart';
 import 'package:flex_split/screens/session_logger_screen.dart';
 import 'package:flex_split/services/api_client.dart';
 import 'package:flex_split/state/tracker_controller.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -172,7 +173,24 @@ void main() {
     );
 
     expect(find.text('Incline DB Press'), findsOneWidget);
-    expect(find.text('Prev (W1): 10, 9 @ 20 kg'), findsOneWidget);
+    expect(find.text('Prev (W1): 10, 9 @ 20 kg (tap to fill)'), findsOneWidget);
+
+    await tester.tap(find.text('Prev (W1): 10, 9 @ 20 kg (tap to fill)'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, 'Load'))
+          .controller
+          ?.text,
+      '20 kg',
+    );
+
+    await tester.tap(find.text('90s'));
+    await tester.pump();
+    expect(find.text('01:30'), findsOneWidget);
+    await tester.tap(find.text('Stop'));
+    await tester.pump();
+    expect(find.text('Rest Timer'), findsOneWidget);
 
     await tester.tap(find.text('Calisthenics'));
     await tester.pumpAndSettle();
@@ -190,5 +208,49 @@ void main() {
     expect(saved, isNotNull);
     expect(saved!.profile, 'calisthenics');
     expect(saved.exercises.first.repsText, '12, 11');
+  });
+
+  test('formatRestDuration formats minutes and seconds', () {
+    expect(formatRestDuration(90), '01:30');
+    expect(formatRestDuration(125), '02:05');
+    expect(formatRestDuration(0), '00:00');
+  });
+
+  testWidgets('blocks save on invalid date and closes Add dialog on Escape', (
+    tester,
+  ) async {
+    final program = _sampleProgram();
+    final controller = TrackerController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SessionLoggerScreen(
+          controller: controller,
+          program: program,
+          week: 1,
+          day: program.weeks[0].days[0],
+        ),
+      ),
+    );
+
+    final dateField = find.widgetWithText(TextField, 'Date');
+    await tester.enterText(dateField, '');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(find.text('Please enter a valid date (YYYY-MM-DD)'), findsOneWidget);
+    expect(controller.workoutLog.sessions['w1_upper1'], isNull);
+
+    await tester.scrollUntilVisible(
+      find.text('Add Exercise'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Add Exercise'));
+    await tester.pumpAndSettle();
+    expect(find.text('Exercise name'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Exercise name'), findsNothing);
   });
 }
