@@ -153,4 +153,96 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('12, 10 @ 50 kg (RPE 9)'), findsOneWidget);
   });
+
+  testWidgets('auto-switches to Total Reps for bodyweight-only exercise', (
+    tester,
+  ) async {
+    final bwLog = WorkoutLog(
+      schemaVersion: 1,
+      sessions: {
+        'w1_upper1': SessionRecord(
+          week: 1,
+          dayKey: 'upper1',
+          profile: 'calisthenics',
+          date: '2026-01-05',
+          updatedAt: DateTime.parse('2026-01-05T10:00:00Z'),
+          exercises: const [
+            ExerciseLog(
+              exerciseName: 'Bodyweight Dip',
+              target: '2 x 8-12',
+              loadText: 'BW',
+              repsText: '10, 9',
+              sets: [
+                SetEntry(
+                  setNumber: 1,
+                  loadKg: null,
+                  reps: 10,
+                  isDropSet: false,
+                ),
+                SetEntry(setNumber: 2, loadKg: null, reps: 9, isDropSet: false),
+              ],
+            ),
+          ],
+        ),
+      },
+    );
+
+    final controller = TrackerController(
+      clientFactory: (settings) => FlexSplitApiClient(
+        baseUrl: settings.apiBaseUrl,
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/health')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'ok',
+                'service': 'flex-split-backend',
+                'version': '1.0.0',
+                'server_time': '2026-01-05T10:00:00Z',
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/program')) {
+            return http.Response(
+              jsonEncode(
+                const ProgramData(
+                  schemaVersion: 1,
+                  programName: 'Cali',
+                  availableProfiles: [
+                    ProfileSpec(key: 'calisthenics', label: 'Calisthenics'),
+                  ],
+                  weeks: [],
+                ).toJson(),
+              ),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'merged_sessions': bwLog.toJson()['sessions'],
+              'updated_on_server': [],
+              'hook_executed': false,
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+
+    await controller.syncWithServer();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ProgressChartsScreen(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'No numeric load logged yet. Switch to Total Reps for bodyweight movements.',
+      ),
+      findsNothing,
+    );
+    expect(find.text('10, 9 @ BW'), findsOneWidget);
+  });
 }

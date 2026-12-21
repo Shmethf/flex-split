@@ -150,11 +150,20 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
 
     final seriesMap = extractExerciseSeries(log);
     final exerciseNames = seriesMap.keys.toList()..sort();
+    final defaultWeighted = exerciseNames.firstWhere(
+      (name) => (seriesMap[name] ?? const []).any((p) => p.topLoadKg != null),
+      orElse: () => exerciseNames.isNotEmpty ? exerciseNames.first : '',
+    );
     final activeExercise =
         (_selectedExercise != null && seriesMap.containsKey(_selectedExercise))
         ? _selectedExercise!
-        : (exerciseNames.isNotEmpty ? exerciseNames.first : '');
+        : defaultWeighted;
     final points = seriesMap[activeExercise] ?? const [];
+    final hasNumericLoad = points.any((p) => p.topLoadKg != null);
+    final effectiveMetric =
+        (_metric == _ChartMetric.topLoadKg && !hasNumericLoad)
+        ? _ChartMetric.totalReps
+        : _metric;
 
     final profileCounts = <String, int>{};
     for (final s in log.sessions.values) {
@@ -231,16 +240,16 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                     children: [
                       ChoiceChip(
                         label: const Text('Top Load (kg)'),
-                        selected: _metric == _ChartMetric.topLoadKg,
+                        selected: effectiveMetric == _ChartMetric.topLoadKg,
                         onSelected: (selected) {
-                          if (selected) {
+                          if (selected && hasNumericLoad) {
                             setState(() => _metric = _ChartMetric.topLoadKg);
                           }
                         },
                       ),
                       ChoiceChip(
                         label: const Text('Total Reps'),
-                        selected: _metric == _ChartMetric.totalReps,
+                        selected: effectiveMetric == _ChartMetric.totalReps,
                         onSelected: (selected) {
                           if (selected) {
                             setState(() => _metric = _ChartMetric.totalReps);
@@ -252,7 +261,10 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                   const SizedBox(height: 18),
                   SizedBox(
                     height: 220,
-                    child: _ExerciseLineChart(points: points, metric: _metric),
+                    child: _ExerciseLineChart(
+                      points: points,
+                      metric: effectiveMetric,
+                    ),
                   ),
                 ],
               ),
@@ -301,9 +313,15 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                               ],
                             ),
                           ),
-                          Text(
-                            '${point.repsText} @ ${point.loadText}${point.rpe != null ? ' (RPE ${point.rpe})' : ''}',
-                            style: Theme.of(context).textTheme.bodySmall,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              '${point.repsText} @ ${point.loadText}${point.rpe != null ? ' (RPE ${point.rpe})' : ''}',
+                              textAlign: TextAlign.end,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                           ),
                         ],
                       ),
