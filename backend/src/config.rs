@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub api_prefix: String,
     pub cors_allowed_origins: Vec<String>,
     pub api_auth_token: Option<String>,
+    pub base_dir: PathBuf,
     pub data_dir: PathBuf,
     pub markdown_export_dir: Option<PathBuf>,
     pub post_sync_hook: Option<String>,
@@ -24,6 +25,7 @@ impl AppConfig {
     pub fn from_env() -> Result<Self, StoreError> {
         let base_dir = load_dotenv_and_base_dir();
         let mut config = Self::from_lookup(|key| env::var(key).ok())?;
+        config.base_dir = base_dir.clone();
         if config.data_dir.is_relative() {
             config.data_dir = base_dir.join(config.data_dir);
         }
@@ -79,6 +81,7 @@ impl AppConfig {
             api_prefix,
             cors_allowed_origins,
             api_auth_token,
+            base_dir: PathBuf::from("."),
             data_dir,
             markdown_export_dir,
             post_sync_hook,

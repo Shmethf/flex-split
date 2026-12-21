@@ -14,6 +14,7 @@ use tower_http::cors::{Any, CorsLayer};
 
 use crate::config::AppConfig;
 use crate::error::StoreError;
+use crate::hooks::SyncHooks;
 use crate::models::{ProgramData, SessionRecord, WorkoutLog};
 use crate::store::SessionStore;
 
@@ -224,9 +225,12 @@ async fn put_session(
         )));
     }
     let saved = state.store.upsert_session(session)?;
+    let hook_executed = SyncHooks::from_config(&state.config)
+        .run_after_mutation(std::slice::from_ref(&saved))
+        .await?;
     Ok(Json(SaveSessionResponse {
         session: saved,
-        hook_executed: false,
+        hook_executed,
     }))
 }
 
@@ -235,10 +239,18 @@ async fn sync_sessions(
     Json(payload): Json<SyncRequest>,
 ) -> Result<Json<SyncResponse>, ApiError> {
     let outcome = state.store.merge_sessions(payload.client_sessions)?;
+    let updated_records: Vec<SessionRecord> = outcome
+        .updated_on_server
+        .iter()
+        .filter_map(|key| outcome.merged_sessions.get(key).cloned())
+        .collect();
+    let hook_executed = SyncHooks::from_config(&state.config)
+        .run_after_mutation(&updated_records)
+        .await?;
     Ok(Json(SyncResponse {
         merged_sessions: outcome.merged_sessions,
         updated_on_server: outcome.updated_on_server,
-        hook_executed: false,
+        hook_executed,
     }))
 }
 
@@ -262,6 +274,7 @@ mod tests {
             api_prefix: api_prefix.to_string(),
             cors_allowed_origins: vec!["http://localhost:8765".to_string()],
             api_auth_token: auth_token.map(str::to_string),
+            base_dir: data_dir.clone(),
             data_dir: data_dir.clone(),
             markdown_export_dir: None,
             post_sync_hook: None,
@@ -461,5 +474,35 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn put_session_runs_markdown_export_hook_when_configured() {
+        let dir = tempdir().unwrap();
+        let export_dir = dir.path().join("exports");
+        let mut state = test_state(dir.path().to_path_buf(), "/api", None);
+        state.config.markdown_export_dir = Some(export_dir.clone());
+
+        let session = sample_session(1, "upper1", "calisthenics", "2026-01-05T10:00:00Z");
+        let resp = build_router(state)
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::PUT)
+                    .uri("/api/sessions/1/upper1")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::to_vec(&session).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resp.status(), StatusCode::OK);
+        let saved: SaveSessionResponse = read_json(resp).await;
+        assert!(saved.hook_executed);
+        assert!(export_dir
+            .join("calisthenics")
+            .join("logs")
+            .join("2026-01-05_upper1.md")
+            .exists());
     }
 }

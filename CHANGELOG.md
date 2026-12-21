@@ -9,6 +9,7 @@ All notable changes to FlexSplit follow [Semantic Versioning](https://semver.org
 - CORS middleware driven by `CORS_ALLOWED_ORIGINS`.
 - Optional constant-time `Authorization: Bearer <API_AUTH_TOKEN>` middleware on data routes.
 - Root `VERSION` file and `CHANGELOG.md` for SemVer release tracking.
+- Optional `MARKDOWN_EXPORT_DIR` atomic session markdown exporter with path-traversal protection and `POST_SYNC_HOOK` command runner.
 
 ## [0.1.0] - 2026-12-21
 
