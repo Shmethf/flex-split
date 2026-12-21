@@ -80,92 +80,158 @@ class ScheduleGridScreen extends StatelessWidget {
 
     var totalSlots = 0;
     var completedSlots = 0;
+    int? nextWeek;
+    DaySpec? nextDay;
     for (final week in program.weeks) {
       for (final day in week.days) {
         totalSlots++;
         final key = 'w${week.week}_${day.dayKey}';
         if (sessions.containsKey(key)) {
           completedSlots++;
+        } else if (nextDay == null) {
+          nextWeek = week.week;
+          nextDay = day;
         }
       }
     }
     final progress = totalSlots == 0 ? 0.0 : completedSlots / totalSlots;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        program.programName,
-                        style: Theme.of(context).textTheme.titleMedium,
+    return RefreshIndicator(
+      onRefresh: controller.syncWithServer,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          program.programName,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
-                    ),
-                    Text(
-                      '$completedSlots / $totalSlots sessions completed',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 8,
-                    backgroundColor: const Color(0xFF0F172A),
+                      Text(
+                        '$completedSlots / $totalSlots sessions completed',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final profile in program.availableProfiles)
-                      _LegendChip(
-                        label: profile.label,
-                        color: _resolveProfile(metaMap, profile.key).color,
-                      ),
-                    const _LegendChip(
-                      label: 'Pending',
-                      color: Color(0xFF64748B),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 8,
+                      backgroundColor: const Color(0xFF0F172A),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final profile in program.availableProfiles)
+                        _LegendChip(
+                          label: profile.label,
+                          color: _resolveProfile(metaMap, profile.key).color,
+                        ),
+                      const _LegendChip(
+                        label: 'Pending',
+                        color: Color(0xFF64748B),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 12),
-        for (final week in program.weeks) ...[
-          _WeekCard(
-            week: week,
-            sessions: sessions,
-            pendingKeys: pendingKeys,
-            resolveProfile: (key) => _resolveProfile(metaMap, key),
-            onDayTap: (day, _) {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => SessionLoggerScreen(
-                    controller: controller,
-                    program: program,
-                    week: week.week,
-                    day: day,
-                  ),
+          if (nextDay != null && nextWeek != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              color: const Color(0xFF0C2A47),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
                 ),
-              );
-            },
-          ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.play_circle_fill,
+                      color: Color(0xFF38BDF8),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Up Next',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: const Color(0xFF38BDF8)),
+                          ),
+                          Text(
+                            'Week $nextWeek - ${nextDay.label}',
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => SessionLoggerScreen(
+                              controller: controller,
+                              program: program,
+                              week: nextWeek!,
+                              day: nextDay!,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.fitness_center, size: 18),
+                      label: const Text('Log Now'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
+          for (final week in program.weeks) ...[
+            _WeekCard(
+              week: week,
+              sessions: sessions,
+              pendingKeys: pendingKeys,
+              resolveProfile: (key) => _resolveProfile(metaMap, key),
+              onDayTap: (day, _) {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SessionLoggerScreen(
+                      controller: controller,
+                      program: program,
+                      week: week.week,
+                      day: day,
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
         ],
-      ],
+      ),
     );
   }
 }

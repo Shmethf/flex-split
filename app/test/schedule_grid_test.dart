@@ -139,6 +139,9 @@ void main() {
 
     expect(find.text('Hybrid 4x'), findsOneWidget);
     expect(find.text('1 / 2 sessions completed'), findsOneWidget);
+    expect(find.text('Up Next'), findsOneWidget);
+    expect(find.text('Week 1 - Lower Body 1'), findsOneWidget);
+    expect(find.text('Log Now'), findsOneWidget);
     expect(find.text('Commercial Gym'), findsOneWidget);
     expect(find.text('Calisthenics'), findsWidgets);
     expect(find.text('Pending'), findsWidgets);
