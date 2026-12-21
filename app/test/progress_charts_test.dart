@@ -1,0 +1,156 @@
+import 'dart:convert';
+
+import 'package:flex_split/models/workout_models.dart';
+import 'package:flex_split/screens/progress_charts_screen.dart';
+import 'package:flex_split/services/api_client.dart';
+import 'package:flex_split/state/tracker_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+WorkoutLog _sampleLog() {
+  return WorkoutLog(
+    schemaVersion: 1,
+    sessions: {
+      'w2_upper1': SessionRecord(
+        week: 2,
+        dayKey: 'upper1',
+        profile: 'gym',
+        date: '2026-01-12',
+        updatedAt: DateTime.parse('2026-01-12T10:00:00Z'),
+        exercises: const [
+          ExerciseLog(
+            exerciseName: 'Cable Row',
+            profileOverride: 'calisthenics',
+            target: '2 x 10-12',
+            loadText: '50 kg',
+            repsText: '12, 10',
+            sets: [
+              SetEntry(setNumber: 1, loadKg: 50.0, reps: 12, isDropSet: false),
+              SetEntry(setNumber: 2, loadKg: 50.0, reps: 10, isDropSet: false),
+            ],
+            rpe: '9',
+          ),
+        ],
+      ),
+      'w1_upper1': SessionRecord(
+        week: 1,
+        dayKey: 'upper1',
+        profile: 'gym',
+        date: '2026-01-05',
+        updatedAt: DateTime.parse('2026-01-05T10:00:00Z'),
+        exercises: const [
+          ExerciseLog(
+            exerciseName: 'Cable Row',
+            target: '2 x 10-12',
+            loadText: '45 kg',
+            repsText: '10, 10',
+            sets: [
+              SetEntry(setNumber: 1, loadKg: 45.0, reps: 10, isDropSet: false),
+              SetEntry(setNumber: 2, loadKg: 45.0, reps: 10, isDropSet: false),
+            ],
+            rpe: '8',
+          ),
+        ],
+      ),
+    },
+  );
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  test('extractExerciseSeries sorts by week and respects profileOverride', () {
+    final series = extractExerciseSeries(_sampleLog());
+    final rowPoints = series['Cable Row']!;
+
+    expect(rowPoints.length, 2);
+    expect(rowPoints[0].week, 1);
+    expect(rowPoints[0].topLoadKg, 45.0);
+    expect(rowPoints[0].totalReps, 20);
+    expect(rowPoints[0].profile, 'gym');
+
+    expect(rowPoints[1].week, 2);
+    expect(rowPoints[1].topLoadKg, 50.0);
+    expect(rowPoints[1].totalReps, 22);
+    expect(rowPoints[1].profile, 'calisthenics');
+  });
+
+  testWidgets('shows empty state when no sessions are logged', (tester) async {
+    final controller = TrackerController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ProgressChartsScreen(controller: controller)),
+      ),
+    );
+    expect(find.text('No workouts logged yet'), findsOneWidget);
+  });
+
+  testWidgets('renders chart, switches metric, and lists history', (
+    tester,
+  ) async {
+    final log = _sampleLog();
+    final program = const ProgramData(
+      schemaVersion: 1,
+      programName: 'Hybrid 4x',
+      availableProfiles: [
+        ProfileSpec(key: 'gym', label: 'Commercial Gym'),
+        ProfileSpec(key: 'calisthenics', label: 'Calisthenics'),
+      ],
+      weeks: [],
+    );
+
+    final controller = TrackerController(
+      clientFactory: (settings) => FlexSplitApiClient(
+        baseUrl: settings.apiBaseUrl,
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/health')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'ok',
+                'service': 'flex-split-backend',
+                'version': '0.1.0',
+                'server_time': '2026-01-12T10:00:00Z',
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/program')) {
+            return http.Response(jsonEncode(program.toJson()), 200);
+          }
+          return http.Response(
+            jsonEncode({
+              'merged_sessions': log.toJson()['sessions'],
+              'updated_on_server': [],
+              'hook_executed': false,
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+
+    await controller.syncWithServer();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ProgressChartsScreen(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Training Overview'), findsOneWidget);
+    expect(
+      find.text('2 sessions logged  |  1 exercises tracked'),
+      findsOneWidget,
+    );
+    expect(find.text('History: Cable Row'), findsOneWidget);
+
+    await tester.tap(find.text('Total Reps'));
+    await tester.pumpAndSettle();
+    expect(find.text('12, 10 @ 50 kg (RPE 9)'), findsOneWidget);
+  });
+}

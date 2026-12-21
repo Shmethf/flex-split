@@ -17,6 +17,7 @@ This project was born from spreadsheet misery. Trying to track a split while bou
 | Path | Purpose |
 | :--- | :--- |
 | `.env.example` | Template for server host, port, API prefix, CORS, auth token, and optional sync hooks |
+| `run_dev.ps1` | Single PowerShell script to run, test, and build backend + app |
 | `data/program.example.json` | Generic template for multi-profile training programs |
 | `data/workout_log.example.json` | Generic template for logged workout sessions |
 
@@ -33,15 +34,15 @@ This project was born from spreadsheet misery. Trying to track a split while bou
 
 2. Configure ports, route prefix (`API_PREFIX`), CORS, optional `API_AUTH_TOKEN`, `MARKDOWN_EXPORT_DIR`, and `POST_SYNC_HOOK` in `.env`.
 
-3. Start the Rust sync server (once `backend/` is scaffolded):
+3. Run both the Rust backend and Flutter Windows app together:
    ```powershell
-   cd backend
-   cargo run --release
+   .\run_dev.ps1
    ```
-
-4. Run the Flutter client on Windows or build the Android APK (once `app/` is scaffolded):
+   Other handy modes:
    ```powershell
-   cd app
-   flutter run -d windows
-   flutter build apk --release
+   .\run_dev.ps1 -Mode backend   # Rust API server only
+   .\run_dev.ps1 -Mode app       # Flutter Windows client only
+   .\run_dev.ps1 -Mode test      # Full Rust + Flutter lint, format, and test gate
+   .\run_dev.ps1 -Mode build     # Release builds for backend + Windows desktop
+   .\run_dev.ps1 -Mode apk       # Android release APK
    ```
