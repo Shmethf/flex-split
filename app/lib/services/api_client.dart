@@ -18,11 +18,13 @@ class FlexSplitApiClient {
   FlexSplitApiClient({
     required this.baseUrl,
     this.authToken = '',
+    this.timeout = const Duration(seconds: 6),
     http.Client? httpClient,
   }) : _client = httpClient ?? http.Client();
 
   final String baseUrl;
   final String authToken;
+  final Duration timeout;
   final http.Client _client;
 
   Uri _uri(String path) {
@@ -60,29 +62,34 @@ class FlexSplitApiClient {
   }
 
   Future<HealthStatus> checkHealth() async {
-    final response = await _client.get(
-      _uri('/health'),
-      headers: _headers(includeAuth: false),
-    );
+    final response = await _client
+        .get(_uri('/health'), headers: _headers(includeAuth: false))
+        .timeout(timeout);
     return HealthStatus.fromJson(_decodeJson(response));
   }
 
   Future<ProgramData> fetchProgram() async {
-    final response = await _client.get(_uri('/program'), headers: _headers());
+    final response = await _client
+        .get(_uri('/program'), headers: _headers())
+        .timeout(timeout);
     return ProgramData.fromJson(_decodeJson(response));
   }
 
   Future<WorkoutLog> fetchSessions() async {
-    final response = await _client.get(_uri('/sessions'), headers: _headers());
+    final response = await _client
+        .get(_uri('/sessions'), headers: _headers())
+        .timeout(timeout);
     return WorkoutLog.fromJson(_decodeJson(response));
   }
 
   Future<SessionRecord> saveSession(SessionRecord session) async {
-    final response = await _client.put(
-      _uri('/sessions/${session.week}/${session.dayKey}'),
-      headers: _headers(),
-      body: jsonEncode(session.toJson()),
-    );
+    final response = await _client
+        .put(
+          _uri('/sessions/${session.week}/${session.dayKey}'),
+          headers: _headers(),
+          body: jsonEncode(session.toJson()),
+        )
+        .timeout(timeout);
     final decoded = _decodeJson(response);
     return SessionRecord.fromJson(decoded['session'] as Map<String, dynamic>);
   }
@@ -95,11 +102,9 @@ class FlexSplitApiClient {
         (key, value) => MapEntry(key, value.toJson()),
       ),
     };
-    final response = await _client.post(
-      _uri('/sync'),
-      headers: _headers(),
-      body: jsonEncode(payload),
-    );
+    final response = await _client
+        .post(_uri('/sync'), headers: _headers(), body: jsonEncode(payload))
+        .timeout(timeout);
     return SyncResponse.fromJson(_decodeJson(response));
   }
 }

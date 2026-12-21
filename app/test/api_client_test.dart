@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flex_split/models/workout_models.dart';
@@ -89,5 +90,19 @@ void main() {
     final res = await client.syncSessions({'w1_upper1': session});
     expect(res.updatedOnServer, ['w1_upper1']);
     expect(res.mergedSessions['w1_upper1']?.profile, 'gym');
+  });
+
+  test('checkHealth throws TimeoutException when server hangs', () async {
+    final mock = MockClient((_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      return http.Response('{}', 200);
+    });
+
+    final client = FlexSplitApiClient(
+      baseUrl: 'http://127.0.0.1:8765/api',
+      timeout: const Duration(milliseconds: 50),
+      httpClient: mock,
+    );
+    expect(() => client.checkHealth(), throwsA(isA<TimeoutException>()));
   });
 }
