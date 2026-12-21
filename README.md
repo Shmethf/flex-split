@@ -25,24 +25,51 @@ This project was born from spreadsheet misery. Trying to track a split while bou
 
 ## Quickstart
 
-1. Copy the environment and data templates:
-   ```powershell
-   Copy-Item .env.example .env
-   Copy-Item data/program.example.json data/program.json
-   Copy-Item data/workout_log.example.json data/workout_log.json
-   ```
+### 1. Copy the environment and data templates
 
-2. Configure ports, route prefix (`API_PREFIX`), CORS, optional `API_AUTH_TOKEN`, `MARKDOWN_EXPORT_DIR`, and `POST_SYNC_HOOK` in `.env`.
+**Windows (PowerShell):**
+```powershell
+Copy-Item .env.example .env
+Copy-Item data/program.example.json data/program.json
+Copy-Item data/workout_log.example.json data/workout_log.json
+```
 
-3. Run both the Rust backend and Flutter Windows app together:
-   ```powershell
-   .\run_dev.ps1
-   ```
-   Other handy modes:
-   ```powershell
-   .\run_dev.ps1 -Mode backend   # Rust API server only
-   .\run_dev.ps1 -Mode app       # Flutter Windows client only
-   .\run_dev.ps1 -Mode test      # Full Rust + Flutter lint, format, and test gate
-   .\run_dev.ps1 -Mode build     # Release builds for backend + Windows desktop
-   .\run_dev.ps1 -Mode apk       # Android release APK
-   ```
+**Linux / macOS (bash/zsh):**
+```bash
+cp .env.example .env
+cp data/program.example.json data/program.json
+cp data/workout_log.example.json data/workout_log.json
+```
+
+### 2. Configure `.env`
+
+Edit ports (`SERVER_PORT`), route prefix (`API_PREFIX`), CORS origins, optional `API_AUTH_TOKEN`, `MARKDOWN_EXPORT_DIR`, and `POST_SYNC_HOOK` inside `.env`.
+
+### 3. Run the backend and app
+
+**Windows (PowerShell):**
+```powershell
+.\run_dev.ps1                 # Start backend + Flutter Windows app together
+.\run_dev.ps1 -Mode backend   # Rust API server only
+.\run_dev.ps1 -Mode app       # Flutter Windows client only
+.\run_dev.ps1 -Mode test      # Full Rust + Flutter lint, format, and test gate
+.\run_dev.ps1 -Mode build     # Release builds for backend + Windows desktop
+.\run_dev.ps1 -Mode apk       # Android release APK
+```
+
+**Linux / macOS (bash/zsh):**
+```bash
+# Terminal 1: Rust backend
+cd backend && cargo run
+
+# Terminal 2: Flutter desktop client (or build Android APK)
+cd app && flutter pub get
+flutter run -d linux          # or: flutter run -d macos
+flutter build apk --release   # Android release APK
+```
+
+To run checks manually on Linux / macOS:
+```bash
+(cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
+(cd app && dart format --output=none --set-exit-if-changed . && flutter analyze && flutter test)
+```
