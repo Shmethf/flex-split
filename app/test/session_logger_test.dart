@@ -266,4 +266,156 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Swap Exercise'), findsNothing);
   });
+
+  test(
+    'adjustLoadText increments, decrements, clamps, and preserves units',
+    () {
+      expect(adjustLoadText('20 kg', 2.5), '22.5 kg');
+      expect(adjustLoadText('10 kg/cable', -2.5), '7.5 kg/cable');
+      expect(adjustLoadText('1 kg', -2.5), '0 kg');
+      expect(adjustLoadText('BW', 2.5), 'BW');
+      expect(adjustLoadText('', 2.5), '');
+    },
+  );
+
+  testWidgets('prompts before discarding unsaved changes on back', (
+    tester,
+  ) async {
+    final program = _sampleProgram();
+    final controller = TrackerController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SessionLoggerScreen(
+                        controller: controller,
+                        program: program,
+                        week: 1,
+                        day: program.weeks[0].days[0],
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open Logger'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open Logger'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Load'), '20 kg');
+    await tester.tap(find.text('+2.5 kg'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, 'Load'))
+          .controller
+          ?.text,
+      '22.5 kg',
+    );
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard unsaved changes?'), findsOneWidget);
+
+    await tester.tap(find.text('Keep Editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Incline DB Press'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Logger'), findsOneWidget);
+  });
+
+  testWidgets('clears existing session after confirmation', (tester) async {
+    final program = _sampleProgram();
+    final controller = TrackerController(
+      clientFactory: (settings) => FlexSplitApiClient(
+        baseUrl: settings.apiBaseUrl,
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/health')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'ok',
+                'service': 'flex-split-backend',
+                'version': '1.0.0',
+                'server_time': '2026-01-05T10:00:00Z',
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/program')) {
+            return http.Response(jsonEncode(program.toJson()), 200);
+          }
+          if (request.method == 'DELETE') {
+            return http.Response(
+              jsonEncode({'deleted': true, 'session_key': 'w1_upper1'}),
+              200,
+            );
+          }
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final clientSessions = Map<String, dynamic>.from(
+            body['client_sessions'] as Map<String, dynamic>,
+          );
+          return http.Response(
+            jsonEncode({
+              'merged_sessions': clientSessions,
+              'updated_on_server': clientSessions.keys.toList(),
+              'hook_executed': false,
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+
+    await controller.saveSession(
+      SessionRecord(
+        week: 1,
+        dayKey: 'upper1',
+        profile: 'gym',
+        date: '2026-01-05',
+        updatedAt: DateTime.parse('2026-01-05T10:00:00Z'),
+        exercises: const [
+          ExerciseLog(
+            exerciseName: 'Incline DB Press',
+            loadText: '20 kg',
+            repsText: '10, 10',
+            sets: [],
+          ),
+        ],
+      ),
+    );
+    expect(controller.workoutLog.sessions.containsKey('w1_upper1'), isTrue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SessionLoggerScreen(
+          controller: controller,
+          program: program,
+          week: 1,
+          day: program.weeks[0].days[0],
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Clear session'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clear this logged session?'), findsOneWidget);
+
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(controller.workoutLog.sessions.containsKey('w1_upper1'), isFalse);
+  });
 }

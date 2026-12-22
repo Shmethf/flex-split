@@ -195,6 +195,12 @@ class WorkoutLog {
     next[record.sessionKey] = record;
     return WorkoutLog(schemaVersion: schemaVersion, sessions: next);
   }
+
+  WorkoutLog withoutSession(String sessionKey) {
+    final next = Map<String, SessionRecord>.from(sessions);
+    next.remove(sessionKey);
+    return WorkoutLog(schemaVersion: schemaVersion, sessions: next);
+  }
 }
 
 class SessionRecord {
