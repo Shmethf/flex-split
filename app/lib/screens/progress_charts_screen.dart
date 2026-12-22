@@ -541,28 +541,55 @@ class _ExerciseStatStrip extends StatelessWidget {
       );
     }
 
-    return Row(
+    final est3Rm = estimateRepMaxFrom1Rm(bestE1Rm, 3);
+    final est5Rm = estimateRepMaxFrom1Rm(bestE1Rm, 5);
+
+    return Column(
       children: [
-        Expanded(
-          child: _StatTile(
-            label: 'Best Load',
-            value: bestLoad != null ? '${_fmtKg(bestLoad!)} kg' : '-',
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: _StatTile(
+                label: 'Best Load',
+                value: bestLoad != null ? '${_fmtKg(bestLoad!)} kg' : '-',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatTile(
+                label: 'Best Volume',
+                value: bestVolume != null ? '${_fmtKg(bestVolume!)} kg' : '-',
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _StatTile(
-            label: 'Est. 1RM',
-            value: bestE1Rm != null ? '${_fmtKg(bestE1Rm!)} kg' : '-',
-            highlighted: true,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _StatTile(
-            label: 'Best Volume',
-            value: bestVolume != null ? '${_fmtKg(bestVolume!)} kg' : '-',
-          ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _StatTile(
+                label: 'Est. 1RM',
+                value: bestE1Rm != null ? '${_fmtKg(bestE1Rm!)} kg' : '-',
+                highlighted: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatTile(
+                label: 'Est. 3RM',
+                value: est3Rm != null ? '${_fmtKg(est3Rm)} kg' : '-',
+                highlighted: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatTile(
+                label: 'Est. 5RM',
+                value: est5Rm != null ? '${_fmtKg(est5Rm)} kg' : '-',
+                highlighted: true,
+              ),
+            ),
+          ],
         ),
       ],
     );

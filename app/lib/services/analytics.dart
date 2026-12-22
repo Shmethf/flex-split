@@ -58,6 +58,16 @@ double? estimateEpley1Rm(double? loadKg, int? reps) {
   return loadKg * (1.0 + reps / 30.0);
 }
 
+double? estimateRepMaxFrom1Rm(double? e1rmKg, int targetReps) {
+  if (e1rmKg == null || e1rmKg <= 0 || targetReps <= 0) {
+    return null;
+  }
+  if (targetReps == 1) {
+    return e1rmKg;
+  }
+  return e1rmKg / (1.0 + targetReps / 30.0);
+}
+
 ({double? topLoad, double? e1Rm, double? volume, int totalReps})
 _computeExerciseMetrics(ExerciseLog ex) {
   double? topLoad;

@@ -86,6 +86,15 @@ void main() {
     expect(rowPoints[1].isPr, isTrue);
   });
 
+  test('estimateRepMaxFrom1Rm computes inverse Epley estimates', () {
+    expect(estimateRepMaxFrom1Rm(70.0, 1), closeTo(70.0, 0.01));
+    expect(estimateRepMaxFrom1Rm(70.0, 3), closeTo(63.64, 0.02));
+    expect(estimateRepMaxFrom1Rm(70.0, 5), closeTo(60.0, 0.01));
+    expect(estimateRepMaxFrom1Rm(null, 3), isNull);
+    expect(estimateRepMaxFrom1Rm(0, 3), isNull);
+    expect(estimateRepMaxFrom1Rm(70.0, 0), isNull);
+  });
+
   test('computeTrainingOverview calculates completion, streak, and split', () {
     const program = ProgramData(
       schemaVersion: 1,
@@ -281,6 +290,10 @@ void main() {
     expect(find.text('50 kg'), findsOneWidget);
     expect(find.text('Est. 1RM'), findsOneWidget);
     expect(find.text('70 kg'), findsOneWidget);
+    expect(find.text('Est. 3RM'), findsOneWidget);
+    expect(find.text('63.6 kg'), findsOneWidget);
+    expect(find.text('Est. 5RM'), findsOneWidget);
+    expect(find.text('60 kg'), findsOneWidget);
     expect(find.text('Best Volume'), findsOneWidget);
     expect(find.text('1100 kg'), findsOneWidget);
 
