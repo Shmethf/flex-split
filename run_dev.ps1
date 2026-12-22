@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("all", "backend", "app", "test", "build", "apk")]
+    [ValidateSet("all", "backend", "app", "test", "build", "apk", "clean")]
     [string]$Mode = "all",
     [switch]$Release
 )
@@ -173,5 +173,22 @@ switch ($Mode) {
             Pop-Location
         }
         Write-Host "==> APK ready at app\build\app\outputs\flutter-apk\app-release.apk" -ForegroundColor Green
+    }
+
+    "clean" {
+        Push-Location $backendDir
+        try {
+            Invoke-Checked "Cleaning Rust backend target" { cargo clean }
+        } finally {
+            Pop-Location
+        }
+
+        Push-Location $appDir
+        try {
+            Invoke-Checked "Cleaning Flutter build caches" { flutter clean }
+        } finally {
+            Pop-Location
+        }
+        Write-Host "==> Clean complete" -ForegroundColor Green
     }
 }
