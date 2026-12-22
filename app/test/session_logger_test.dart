@@ -252,5 +252,18 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('Exercise name'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('Swap'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Swap'));
+    await tester.pumpAndSettle();
+    expect(find.text('Swap Exercise'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Swap Exercise'), findsNothing);
   });
 }
