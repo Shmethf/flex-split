@@ -124,4 +124,33 @@ void main() {
     );
     await client.deleteSession(1, 'upper1');
   });
+
+  test('saveProgram sends PUT /program with Bearer token', () async {
+    const program = ProgramData(
+      schemaVersion: 1,
+      programName: 'Custom Split',
+      availableProfiles: [ProfileSpec(key: 'gym', label: 'Gym')],
+      weeks: [
+        WeekSpec(
+          week: 1,
+          days: [DaySpec(dayKey: 'day1', label: 'Day 1', profiles: {})],
+        ),
+      ],
+    );
+
+    final mock = MockClient((request) async {
+      expect(request.method, 'PUT');
+      expect(request.url.path, '/api/program');
+      expect(request.headers['Authorization'], 'Bearer valid-token');
+      return http.Response(jsonEncode(program.toJson()), 200);
+    });
+
+    final client = FlexSplitApiClient(
+      baseUrl: 'http://127.0.0.1:8765/api',
+      authToken: 'valid-token',
+      httpClient: mock,
+    );
+    final saved = await client.saveProgram(program);
+    expect(saved.programName, 'Custom Split');
+  });
 }

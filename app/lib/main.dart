@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'screens/program_editor_screen.dart';
 import 'screens/progress_charts_screen.dart';
 import 'screens/schedule_grid_screen.dart';
 import 'state/tracker_controller.dart';
@@ -52,6 +53,17 @@ class _HomeShellState extends State<_HomeShell> {
           appBar: AppBar(
             title: const Text('FlexSplit'),
             actions: [
+              IconButton(
+                tooltip: 'Edit program',
+                icon: const Icon(Icons.edit_calendar_outlined),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ProgramEditorScreen(controller: ctrl),
+                    ),
+                  );
+                },
+              ),
               IconButton(
                 tooltip: 'Sync with server',
                 onPressed: ctrl.isSyncing ? null : ctrl.syncWithServer,

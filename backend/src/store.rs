@@ -8,6 +8,7 @@ use crate::error::StoreError;
 use crate::models::{ProgramData, SessionRecord, WorkoutLog};
 
 const PROGRAM_FILE: &str = "program.json";
+const PROGRAM_TMP_FILE: &str = "program.json.tmp";
 const WORKOUT_LOG_FILE: &str = "workout_log.json";
 const WORKOUT_LOG_TMP_FILE: &str = "workout_log.json.tmp";
 
@@ -19,6 +20,7 @@ pub struct SyncOutcome {
 
 pub trait SessionStore: Send + Sync {
     fn load_program(&self) -> Result<ProgramData, StoreError>;
+    fn save_program(&self, program: ProgramData) -> Result<ProgramData, StoreError>;
     fn load_workout_log(&self) -> Result<WorkoutLog, StoreError>;
     fn get_session(&self, week: u32, day_key: &str) -> Result<Option<SessionRecord>, StoreError>;
     fn upsert_session(&self, session: SessionRecord) -> Result<SessionRecord, StoreError>;
@@ -48,6 +50,10 @@ impl JsonSessionStore {
 
     fn program_path(&self) -> PathBuf {
         self.data_dir.join(PROGRAM_FILE)
+    }
+
+    fn program_tmp_path(&self) -> PathBuf {
+        self.data_dir.join(PROGRAM_TMP_FILE)
     }
 
     fn workout_log_path(&self) -> PathBuf {
@@ -102,6 +108,25 @@ impl SessionStore for JsonSessionStore {
         let raw = fs::read_to_string(&path)?;
         let content = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
         let program = serde_json::from_str::<ProgramData>(content)?;
+        Ok(program)
+    }
+
+    fn save_program(&self, program: ProgramData) -> Result<ProgramData, StoreError> {
+        program.validate()?;
+        let _guard = self
+            .lock
+            .write()
+            .map_err(|_| StoreError::Config("store lock poisoned".to_string()))?;
+        fs::create_dir_all(&self.data_dir)?;
+        let json = serde_json::to_vec_pretty(&program)?;
+        let tmp_path = self.program_tmp_path();
+        let target_path = self.program_path();
+        {
+            let mut tmp_file = File::create(&tmp_path)?;
+            tmp_file.write_all(&json)?;
+            tmp_file.sync_all()?;
+        }
+        fs::rename(&tmp_path, &target_path)?;
         Ok(program)
     }
 
@@ -315,5 +340,36 @@ mod tests {
         assert_eq!(outcome.merged_sessions["w1_lower1"].profile, "gym");
         assert_eq!(outcome.merged_sessions["w1_upper2"].profile, "calisthenics");
         assert_eq!(outcome.merged_sessions["w1_lower2"].profile, "calisthenics");
+    }
+
+    #[test]
+    fn save_program_persists_atomically_and_reloads() {
+        use crate::models::{DaySpec, ProfileSpec, WeekSpec};
+
+        let dir = tempdir().expect("tempdir should be created");
+        let store = JsonSessionStore::new(dir.path());
+        let program = ProgramData {
+            schema_version: 1,
+            program_name: "Hybrid Block".to_string(),
+            available_profiles: vec![ProfileSpec {
+                key: "gym".to_string(),
+                label: "Gym".to_string(),
+            }],
+            weeks: vec![WeekSpec {
+                week: 1,
+                days: vec![DaySpec {
+                    day_key: "upper1".to_string(),
+                    label: "Upper 1".to_string(),
+                    profiles: BTreeMap::new(),
+                }],
+            }],
+        };
+
+        store
+            .save_program(program.clone())
+            .expect("save_program should succeed");
+        assert!(!dir.path().join(PROGRAM_TMP_FILE).exists());
+        let loaded = store.load_program().expect("load_program should succeed");
+        assert_eq!(loaded, program);
     }
 }

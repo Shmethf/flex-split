@@ -75,6 +75,17 @@ class FlexSplitApiClient {
     return ProgramData.fromJson(_decodeJson(response));
   }
 
+  Future<ProgramData> saveProgram(ProgramData program) async {
+    final response = await _client
+        .put(
+          _uri('/program'),
+          headers: _headers(),
+          body: jsonEncode(program.toJson()),
+        )
+        .timeout(timeout);
+    return ProgramData.fromJson(_decodeJson(response));
+  }
+
   Future<WorkoutLog> fetchSessions() async {
     final response = await _client
         .get(_uri('/sessions'), headers: _headers())

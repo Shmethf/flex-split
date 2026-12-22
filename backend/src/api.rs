@@ -99,7 +99,7 @@ pub fn build_router(state: AppState) -> Router {
     let cors = build_cors_layer(&state.config.cors_allowed_origins);
 
     let protected = Router::new()
-        .route("/program", get(get_program))
+        .route("/program", get(get_program).put(put_program))
         .route("/sessions", get(get_sessions))
         .route(
             "/sessions/{week}/{day_key}",
@@ -208,6 +208,14 @@ async fn health() -> Json<HealthResponse> {
 async fn get_program(State(state): State<AppState>) -> Result<Json<ProgramData>, ApiError> {
     let program = state.store.load_program()?;
     Ok(Json(program))
+}
+
+async fn put_program(
+    State(state): State<AppState>,
+    Json(program): Json<ProgramData>,
+) -> Result<Json<ProgramData>, ApiError> {
+    let saved = state.store.save_program(program)?;
+    Ok(Json(saved))
 }
 
 async fn get_sessions(State(state): State<AppState>) -> Result<Json<WorkoutLog>, ApiError> {
@@ -577,5 +585,74 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(del_again.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn put_program_validates_and_persists() {
+        use crate::models::{DaySpec, ProfileSpec, WeekSpec};
+
+        let dir = tempdir().unwrap();
+        let state = test_state(dir.path().to_path_buf(), "/api", None);
+
+        let invalid = ProgramData {
+            schema_version: 1,
+            program_name: "".to_string(),
+            available_profiles: Vec::new(),
+            weeks: Vec::new(),
+        };
+        let bad_resp = build_router(state.clone())
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::PUT)
+                    .uri("/api/program")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::to_vec(&invalid).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let valid = ProgramData {
+            schema_version: 1,
+            program_name: "Strength Split".to_string(),
+            available_profiles: vec![ProfileSpec {
+                key: "gym".to_string(),
+                label: "Gym".to_string(),
+            }],
+            weeks: vec![WeekSpec {
+                week: 1,
+                days: vec![DaySpec {
+                    day_key: "upper1".to_string(),
+                    label: "Upper 1".to_string(),
+                    profiles: BTreeMap::new(),
+                }],
+            }],
+        };
+        let put_resp = build_router(state.clone())
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::PUT)
+                    .uri("/api/program")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::to_vec(&valid).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(put_resp.status(), StatusCode::OK);
+
+        let get_resp = build_router(state)
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/program")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(get_resp.status(), StatusCode::OK);
+        let fetched: ProgramData = read_json(get_resp).await;
+        assert_eq!(fetched, valid);
     }
 }

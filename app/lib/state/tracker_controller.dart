@@ -112,6 +112,32 @@ class TrackerController extends ChangeNotifier {
     await syncWithServer();
   }
 
+  Future<void> saveProgram(ProgramData program) async {
+    _program = program;
+    await _localStore.saveProgram(program);
+    _statusMessage = 'Program saved locally';
+    notifyListeners();
+
+    final client = _clientFactory(_settings);
+    try {
+      final saved = await client.saveProgram(program);
+      _program = saved;
+      _isOnline = true;
+      _statusMessage = 'Program saved & synced';
+      await _localStore.saveProgram(saved);
+    } on ApiException catch (err) {
+      _isOnline = err.statusCode != 0;
+      _statusMessage = err.statusCode == 401
+          ? 'Auth rejected (program saved locally)'
+          : 'Program saved locally (${err.message})';
+    } catch (_) {
+      _isOnline = false;
+      _statusMessage = 'Program saved locally (offline)';
+    } finally {
+      notifyListeners();
+    }
+  }
+
   Future<void> saveSession(SessionRecord session) async {
     final stamped = session.copyWith(updatedAt: DateTime.now().toUtc());
     _workoutLog = _workoutLog.withSession(stamped);
