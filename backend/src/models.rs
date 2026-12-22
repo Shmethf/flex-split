@@ -15,6 +15,69 @@ pub struct ProgramData {
     pub weeks: Vec<WeekSpec>,
 }
 
+impl ProgramData {
+    pub fn validate(&self) -> Result<(), StoreError> {
+        if self.program_name.trim().is_empty() {
+            return Err(StoreError::InvalidInput(
+                "program_name cannot be empty".to_string(),
+            ));
+        }
+        if self.available_profiles.is_empty() {
+            return Err(StoreError::InvalidInput(
+                "available_profiles cannot be empty".to_string(),
+            ));
+        }
+        let mut seen_profiles = std::collections::HashSet::new();
+        for profile in &self.available_profiles {
+            let key = profile.key.trim();
+            if key.is_empty() || profile.label.trim().is_empty() {
+                return Err(StoreError::InvalidInput(
+                    "profile key and label cannot be empty".to_string(),
+                ));
+            }
+            if !seen_profiles.insert(key.to_string()) {
+                return Err(StoreError::InvalidInput(format!(
+                    "duplicate profile key '{key}'"
+                )));
+            }
+        }
+        if self.weeks.is_empty() {
+            return Err(StoreError::InvalidInput(
+                "weeks cannot be empty".to_string(),
+            ));
+        }
+        let mut seen_weeks = std::collections::HashSet::new();
+        for week in &self.weeks {
+            if week.week == 0 {
+                return Err(StoreError::InvalidInput(
+                    "week number must be greater than zero".to_string(),
+                ));
+            }
+            if !seen_weeks.insert(week.week) {
+                return Err(StoreError::InvalidInput(format!(
+                    "duplicate week number {}",
+                    week.week
+                )));
+            }
+            if week.days.is_empty() {
+                return Err(StoreError::InvalidInput(format!(
+                    "week {} must contain at least one day",
+                    week.week
+                )));
+            }
+            for day in &week.days {
+                if day.day_key.trim().is_empty() || day.label.trim().is_empty() {
+                    return Err(StoreError::InvalidInput(format!(
+                        "week {} day_key and label cannot be empty",
+                        week.week
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProfileSpec {
     pub key: String,
@@ -190,6 +253,78 @@ mod tests {
         };
         assert!(matches!(
             invalid.validate(),
+            Err(StoreError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_program_data() {
+        let empty_name = ProgramData {
+            schema_version: 1,
+            program_name: " ".to_string(),
+            available_profiles: vec![ProfileSpec {
+                key: "gym".to_string(),
+                label: "Gym".to_string(),
+            }],
+            weeks: vec![WeekSpec {
+                week: 1,
+                days: vec![DaySpec {
+                    day_key: "upper1".to_string(),
+                    label: "Upper 1".to_string(),
+                    profiles: BTreeMap::new(),
+                }],
+            }],
+        };
+        assert!(matches!(
+            empty_name.validate(),
+            Err(StoreError::InvalidInput(_))
+        ));
+
+        let dup_profiles = ProgramData {
+            schema_version: 1,
+            program_name: "Test".to_string(),
+            available_profiles: vec![
+                ProfileSpec {
+                    key: "gym".to_string(),
+                    label: "Gym".to_string(),
+                },
+                ProfileSpec {
+                    key: "gym".to_string(),
+                    label: "Gym Copy".to_string(),
+                },
+            ],
+            weeks: vec![WeekSpec {
+                week: 1,
+                days: vec![DaySpec {
+                    day_key: "upper1".to_string(),
+                    label: "Upper 1".to_string(),
+                    profiles: BTreeMap::new(),
+                }],
+            }],
+        };
+        assert!(matches!(
+            dup_profiles.validate(),
+            Err(StoreError::InvalidInput(_))
+        ));
+
+        let zero_week = ProgramData {
+            schema_version: 1,
+            program_name: "Test".to_string(),
+            available_profiles: vec![ProfileSpec {
+                key: "gym".to_string(),
+                label: "Gym".to_string(),
+            }],
+            weeks: vec![WeekSpec {
+                week: 0,
+                days: vec![DaySpec {
+                    day_key: "upper1".to_string(),
+                    label: "Upper 1".to_string(),
+                    profiles: BTreeMap::new(),
+                }],
+            }],
+        };
+        assert!(matches!(
+            zero_week.validate(),
             Err(StoreError::InvalidInput(_))
         ));
     }

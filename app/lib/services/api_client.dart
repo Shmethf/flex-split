@@ -75,6 +75,17 @@ class FlexSplitApiClient {
     return ProgramData.fromJson(_decodeJson(response));
   }
 
+  Future<ProgramData> saveProgram(ProgramData program) async {
+    final response = await _client
+        .put(
+          _uri('/program'),
+          headers: _headers(),
+          body: jsonEncode(program.toJson()),
+        )
+        .timeout(timeout);
+    return ProgramData.fromJson(_decodeJson(response));
+  }
+
   Future<WorkoutLog> fetchSessions() async {
     final response = await _client
         .get(_uri('/sessions'), headers: _headers())
@@ -92,6 +103,13 @@ class FlexSplitApiClient {
         .timeout(timeout);
     final decoded = _decodeJson(response);
     return SessionRecord.fromJson(decoded['session'] as Map<String, dynamic>);
+  }
+
+  Future<void> deleteSession(int week, String dayKey) async {
+    final response = await _client
+        .delete(_uri('/sessions/$week/$dayKey'), headers: _headers())
+        .timeout(timeout);
+    _decodeJson(response);
   }
 
   Future<SyncResponse> syncSessions(

@@ -4,80 +4,19 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/workout_models.dart';
+import '../services/analytics.dart';
 import '../state/tracker_controller.dart';
 import '../theme/app_theme.dart';
 
-class ExerciseProgressPoint {
-  const ExerciseProgressPoint({
-    required this.week,
-    required this.date,
-    required this.profile,
-    this.topLoadKg,
-    required this.totalReps,
-    required this.loadText,
-    required this.repsText,
-    this.rpe,
-  });
+export '../services/analytics.dart';
 
-  final int week;
-  final String date;
-  final String profile;
-  final double? topLoadKg;
-  final int totalReps;
-  final String loadText;
-  final String repsText;
-  final String? rpe;
+enum _ChartMetric { topLoadKg, totalVolumeKg, totalReps }
+
+String _fmtKg(double value) {
+  return (value - value.roundToDouble()).abs() < 0.05
+      ? value.round().toString()
+      : value.toStringAsFixed(1);
 }
-
-Map<String, List<ExerciseProgressPoint>> extractExerciseSeries(WorkoutLog log) {
-  final sessions = log.sessions.values.toList()
-    ..sort((a, b) {
-      final weekCmp = a.week.compareTo(b.week);
-      return weekCmp != 0 ? weekCmp : a.date.compareTo(b.date);
-    });
-
-  final map = <String, List<ExerciseProgressPoint>>{};
-  for (final session in sessions) {
-    for (final ex in session.exercises) {
-      final name = ex.exerciseName.trim();
-      if (name.isEmpty) {
-        continue;
-      }
-      double? topLoad;
-      var totalReps = 0;
-      for (final s in ex.sets) {
-        if (s.loadKg != null) {
-          topLoad = topLoad == null ? s.loadKg : math.max(topLoad, s.loadKg!);
-        }
-        if (s.reps != null) {
-          totalReps += s.reps!;
-        }
-      }
-      final profileKey =
-          (ex.profileOverride != null && ex.profileOverride!.trim().isNotEmpty)
-          ? ex.profileOverride!
-          : session.profile;
-
-      map
-          .putIfAbsent(name, () => [])
-          .add(
-            ExerciseProgressPoint(
-              week: session.week,
-              date: session.date,
-              profile: profileKey,
-              topLoadKg: topLoad,
-              totalReps: totalReps,
-              loadText: ex.loadText,
-              repsText: ex.repsText,
-              rpe: ex.rpe,
-            ),
-          );
-    }
-  }
-  return map;
-}
-
-enum _ChartMetric { topLoadKg, totalReps }
 
 class ProgressChartsScreen extends StatefulWidget {
   const ProgressChartsScreen({super.key, required this.controller});
@@ -161,13 +100,35 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
     final points = seriesMap[activeExercise] ?? const [];
     final hasNumericLoad = points.any((p) => p.topLoadKg != null);
     final effectiveMetric =
-        (_metric == _ChartMetric.topLoadKg && !hasNumericLoad)
+        (!hasNumericLoad && _metric != _ChartMetric.totalReps)
         ? _ChartMetric.totalReps
         : _metric;
 
-    final profileCounts = <String, int>{};
-    for (final s in log.sessions.values) {
-      profileCounts[s.profile] = (profileCounts[s.profile] ?? 0) + 1;
+    final overview = computeTrainingOverview(log, program);
+
+    double? bestLoad;
+    double? bestE1Rm;
+    double? bestVolume;
+    var bestReps = 0;
+    for (final p in points) {
+      if (p.topLoadKg != null) {
+        bestLoad = bestLoad == null
+            ? p.topLoadKg
+            : math.max(bestLoad, p.topLoadKg!);
+      }
+      if (p.estimated1RmKg != null) {
+        bestE1Rm = bestE1Rm == null
+            ? p.estimated1RmKg
+            : math.max(bestE1Rm, p.estimated1RmKg!);
+      }
+      if (p.totalVolumeKg != null) {
+        bestVolume = bestVolume == null
+            ? p.totalVolumeKg
+            : math.max(bestVolume, p.totalVolumeKg!);
+      }
+      if (p.totalReps > bestReps) {
+        bestReps = p.totalReps;
+      }
     }
 
     return ListView(
@@ -179,24 +140,53 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Training Overview',
-                  style: Theme.of(context).textTheme.titleMedium,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Training Overview',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    if (overview.activeWeeksStreak > 0)
+                      _CountChip(
+                        label: '${overview.activeWeeksStreak}w streak',
+                        color: const Color(0xFF34D399),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '${log.sessions.length} sessions logged  |  ${exerciseNames.length} exercises tracked',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (overview.totalPlannedSessions > 0) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '${overview.sessionsLogged} / ${overview.totalPlannedSessions} planned (${overview.completionPercent}%)',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value:
+                          (overview.sessionsLogged /
+                                  overview.totalPlannedSessions)
+                              .clamp(0.0, 1.0),
+                      minHeight: 8,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final entry in profileCounts.entries)
+                    for (final entry in overview.profileCounts.entries)
                       _CountChip(
                         label:
-                            '${_labelForProfile(program, entry.key)}: ${entry.value}',
+                            '${_labelForProfile(program, entry.key)}: ${entry.value} (${overview.profilePercentages[entry.key] ?? 0}%)',
                         color: _colorForProfile(program, entry.key),
                       ),
                   ],
@@ -235,8 +225,18 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
+                  _ExerciseStatStrip(
+                    hasNumericLoad: hasNumericLoad,
+                    bestLoad: bestLoad,
+                    bestE1Rm: bestE1Rm,
+                    bestVolume: bestVolume,
+                    bestReps: bestReps,
+                    sessionCount: points.length,
+                  ),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
+                    runSpacing: 8,
                     children: [
                       ChoiceChip(
                         label: const Text('Top Load (kg)'),
@@ -244,6 +244,17 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                         onSelected: (selected) {
                           if (selected && hasNumericLoad) {
                             setState(() => _metric = _ChartMetric.topLoadKg);
+                          }
+                        },
+                      ),
+                      ChoiceChip(
+                        label: const Text('Volume (kg)'),
+                        selected: effectiveMetric == _ChartMetric.totalVolumeKg,
+                        onSelected: (selected) {
+                          if (selected && hasNumericLoad) {
+                            setState(
+                              () => _metric = _ChartMetric.totalVolumeKg,
+                            );
                           }
                         },
                       ),
@@ -301,10 +312,22 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  'W${point.week}  (${point.date})',
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'W${point.week}  (${point.date})',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    if (point.isPr) const _PrBadge(),
+                                  ],
                                 ),
                                 Text(
                                   _labelForProfile(program, point.profile),
@@ -342,6 +365,25 @@ class _ExerciseLineChart extends StatelessWidget {
   final List<ExerciseProgressPoint> points;
   final _ChartMetric metric;
 
+  double? _valueForPoint(ExerciseProgressPoint p) {
+    return switch (metric) {
+      _ChartMetric.topLoadKg => p.topLoadKg,
+      _ChartMetric.totalVolumeKg => p.totalVolumeKg,
+      _ChartMetric.totalReps => p.totalReps.toDouble(),
+    };
+  }
+
+  String _metricTooltipLine(ExerciseProgressPoint p) {
+    return switch (metric) {
+      _ChartMetric.topLoadKg => '${p.repsText} @ ${p.loadText}',
+      _ChartMetric.totalVolumeKg =>
+        p.totalVolumeKg != null
+            ? 'Volume: ${_fmtKg(p.totalVolumeKg!)} kg'
+            : '${p.repsText} @ ${p.loadText}',
+      _ChartMetric.totalReps => '${p.totalReps} total reps',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final spots = <FlSpot>[];
@@ -349,9 +391,7 @@ class _ExerciseLineChart extends StatelessWidget {
 
     for (var i = 0; i < points.length; i++) {
       final p = points[i];
-      final value = metric == _ChartMetric.topLoadKg
-          ? p.topLoadKg
-          : p.totalReps.toDouble();
+      final value = _valueForPoint(p);
       if (value != null) {
         spots.add(FlSpot(i.toDouble(), value));
         validPoints.add(p);
@@ -361,9 +401,7 @@ class _ExerciseLineChart extends StatelessWidget {
     if (spots.isEmpty) {
       return Center(
         child: Text(
-          metric == _ChartMetric.topLoadKg
-              ? 'No numeric load logged yet. Switch to Total Reps for bodyweight movements.'
-              : 'No rep entries logged yet.',
+          metric == _ChartMetric.totalReps ? 'No rep entries logged yet.' : 'No numeric load logged yet. Switch to Total Reps for bodyweight movements.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall,
         ),
@@ -407,7 +445,7 @@ class _ExerciseLineChart extends StatelessWidget {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 42,
+              reservedSize: 46,
               getTitlesWidget: (value, meta) {
                 return Text(
                   value.toStringAsFixed(value % 1 == 0 ? 0 : 1),
@@ -445,7 +483,7 @@ class _ExerciseLineChart extends StatelessWidget {
                 final idx = spot.spotIndex;
                 final pt = validPoints[idx];
                 return LineTooltipItem(
-                  'W${pt.week} (${pt.date})\n${pt.repsText} @ ${pt.loadText}',
+                  'W${pt.week} (${pt.date})\n${_metricTooltipLine(pt)}',
                   const TextStyle(color: Colors.white, fontSize: 12),
                 );
               }).toList();
@@ -465,6 +503,165 @@ class _ExerciseLineChart extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ExerciseStatStrip extends StatelessWidget {
+  const _ExerciseStatStrip({
+    required this.hasNumericLoad,
+    required this.bestLoad,
+    required this.bestE1Rm,
+    required this.bestVolume,
+    required this.bestReps,
+    required this.sessionCount,
+  });
+
+  final bool hasNumericLoad;
+  final double? bestLoad;
+  final double? bestE1Rm;
+  final double? bestVolume;
+  final int bestReps;
+  final int sessionCount;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!hasNumericLoad) {
+      return Row(
+        children: [
+          Expanded(
+            child: _StatTile(label: 'Best Reps', value: '$bestReps reps'),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _StatTile(label: 'Sessions', value: '$sessionCount'),
+          ),
+        ],
+      );
+    }
+
+    final est3Rm = estimateRepMaxFrom1Rm(bestE1Rm, 3);
+    final est5Rm = estimateRepMaxFrom1Rm(bestE1Rm, 5);
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _StatTile(
+                label: 'Best Load',
+                value: bestLoad != null ? '${_fmtKg(bestLoad!)} kg' : '-',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatTile(
+                label: 'Best Volume',
+                value: bestVolume != null ? '${_fmtKg(bestVolume!)} kg' : '-',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _StatTile(
+                label: 'Est. 1RM',
+                value: bestE1Rm != null ? '${_fmtKg(bestE1Rm!)} kg' : '-',
+                highlighted: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatTile(
+                label: 'Est. 3RM',
+                value: est3Rm != null ? '${_fmtKg(est3Rm)} kg' : '-',
+                highlighted: true,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StatTile(
+                label: 'Est. 5RM',
+                value: est5Rm != null ? '${_fmtKg(est5Rm)} kg' : '-',
+                highlighted: true,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.label,
+    required this.value,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final String value;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF38BDF8);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: highlighted
+            ? accent.withValues(alpha: 0.12)
+            : const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: highlighted
+              ? accent.withValues(alpha: 0.5)
+              : const Color(0xFF334155),
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: highlighted ? accent : null,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrBadge extends StatelessWidget {
+  const _PrBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    const gold = Color(0xFFF59E0B);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: gold.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: gold.withValues(alpha: 0.7)),
+      ),
+      child: Text(
+        'PR',
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: gold, fontWeight: FontWeight.w700, fontSize: 10),
       ),
     );
   }

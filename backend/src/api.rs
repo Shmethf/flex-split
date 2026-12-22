@@ -38,6 +38,12 @@ pub struct SaveSessionResponse {
     pub hook_executed: bool,
 }
 
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DeleteSessionResponse {
+    pub deleted: bool,
+    pub session_key: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct SyncRequest {
     pub client_sessions: BTreeMap<String, SessionRecord>,
@@ -93,11 +99,11 @@ pub fn build_router(state: AppState) -> Router {
     let cors = build_cors_layer(&state.config.cors_allowed_origins);
 
     let protected = Router::new()
-        .route("/program", get(get_program))
+        .route("/program", get(get_program).put(put_program))
         .route("/sessions", get(get_sessions))
         .route(
             "/sessions/{week}/{day_key}",
-            get(get_session).put(put_session),
+            get(get_session).put(put_session).delete(delete_session),
         )
         .route("/sync", post(sync_sessions))
         .route_layer(middleware::from_fn_with_state(
@@ -119,7 +125,13 @@ pub fn build_router(state: AppState) -> Router {
 
 fn build_cors_layer(origins: &[String]) -> CorsLayer {
     let base = CorsLayer::new()
-        .allow_methods([Method::GET, Method::PUT, Method::POST, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::PUT,
+            Method::POST,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
 
     if origins.iter().any(|o| o == "*") {
@@ -198,6 +210,14 @@ async fn get_program(State(state): State<AppState>) -> Result<Json<ProgramData>,
     Ok(Json(program))
 }
 
+async fn put_program(
+    State(state): State<AppState>,
+    Json(program): Json<ProgramData>,
+) -> Result<Json<ProgramData>, ApiError> {
+    let saved = state.store.save_program(program)?;
+    Ok(Json(saved))
+}
+
 async fn get_sessions(State(state): State<AppState>) -> Result<Json<WorkoutLog>, ApiError> {
     let log = state.store.load_workout_log()?;
     Ok(Json(log))
@@ -232,6 +252,21 @@ async fn put_session(
         session: saved,
         hook_executed,
     }))
+}
+
+async fn delete_session(
+    State(state): State<AppState>,
+    Path((week, day_key)): Path<(u32, String)>,
+) -> Result<Json<DeleteSessionResponse>, ApiError> {
+    let trimmed_day = day_key.trim();
+    if state.store.delete_session(week, trimmed_day)? {
+        Ok(Json(DeleteSessionResponse {
+            deleted: true,
+            session_key: format!("w{week}_{trimmed_day}"),
+        }))
+    } else {
+        Err(ApiError::NotFound("session not found".to_string()))
+    }
 }
 
 async fn sync_sessions(
@@ -504,5 +539,120 @@ mod tests {
             .join("logs")
             .join("2026-01-05_upper1.md")
             .exists());
+    }
+
+    #[tokio::test]
+    async fn delete_session_removes_record_and_returns_404_when_missing() {
+        let dir = tempdir().unwrap();
+        let state = test_state(dir.path().to_path_buf(), "/api", None);
+        let session = sample_session(1, "upper1", "gym", "2026-01-05T10:00:00Z");
+        state.store.upsert_session(session).unwrap();
+
+        let del_resp = build_router(state.clone())
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::DELETE)
+                    .uri("/api/sessions/1/upper1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_resp.status(), StatusCode::OK);
+        let body: DeleteSessionResponse = read_json(del_resp).await;
+        assert!(body.deleted);
+        assert_eq!(body.session_key, "w1_upper1");
+
+        let get_resp = build_router(state.clone())
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/sessions/1/upper1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(get_resp.status(), StatusCode::NOT_FOUND);
+
+        let del_again = build_router(state)
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::DELETE)
+                    .uri("/api/sessions/1/upper1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_again.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn put_program_validates_and_persists() {
+        use crate::models::{DaySpec, ProfileSpec, WeekSpec};
+
+        let dir = tempdir().unwrap();
+        let state = test_state(dir.path().to_path_buf(), "/api", None);
+
+        let invalid = ProgramData {
+            schema_version: 1,
+            program_name: "".to_string(),
+            available_profiles: Vec::new(),
+            weeks: Vec::new(),
+        };
+        let bad_resp = build_router(state.clone())
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::PUT)
+                    .uri("/api/program")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::to_vec(&invalid).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(bad_resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let valid = ProgramData {
+            schema_version: 1,
+            program_name: "Strength Split".to_string(),
+            available_profiles: vec![ProfileSpec {
+                key: "gym".to_string(),
+                label: "Gym".to_string(),
+            }],
+            weeks: vec![WeekSpec {
+                week: 1,
+                days: vec![DaySpec {
+                    day_key: "upper1".to_string(),
+                    label: "Upper 1".to_string(),
+                    profiles: BTreeMap::new(),
+                }],
+            }],
+        };
+        let put_resp = build_router(state.clone())
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::PUT)
+                    .uri("/api/program")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::to_vec(&valid).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(put_resp.status(), StatusCode::OK);
+
+        let get_resp = build_router(state)
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/program")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(get_resp.status(), StatusCode::OK);
+        let fetched: ProgramData = read_json(get_resp).await;
+        assert_eq!(fetched, valid);
     }
 }

@@ -8,6 +8,7 @@ use crate::error::StoreError;
 use crate::models::{ProgramData, SessionRecord, WorkoutLog};
 
 const PROGRAM_FILE: &str = "program.json";
+const PROGRAM_TMP_FILE: &str = "program.json.tmp";
 const WORKOUT_LOG_FILE: &str = "workout_log.json";
 const WORKOUT_LOG_TMP_FILE: &str = "workout_log.json.tmp";
 
@@ -19,9 +20,11 @@ pub struct SyncOutcome {
 
 pub trait SessionStore: Send + Sync {
     fn load_program(&self) -> Result<ProgramData, StoreError>;
+    fn save_program(&self, program: ProgramData) -> Result<ProgramData, StoreError>;
     fn load_workout_log(&self) -> Result<WorkoutLog, StoreError>;
     fn get_session(&self, week: u32, day_key: &str) -> Result<Option<SessionRecord>, StoreError>;
     fn upsert_session(&self, session: SessionRecord) -> Result<SessionRecord, StoreError>;
+    fn delete_session(&self, week: u32, day_key: &str) -> Result<bool, StoreError>;
     fn merge_sessions(
         &self,
         incoming: BTreeMap<String, SessionRecord>,
@@ -47,6 +50,10 @@ impl JsonSessionStore {
 
     fn program_path(&self) -> PathBuf {
         self.data_dir.join(PROGRAM_FILE)
+    }
+
+    fn program_tmp_path(&self) -> PathBuf {
+        self.data_dir.join(PROGRAM_TMP_FILE)
     }
 
     fn workout_log_path(&self) -> PathBuf {
@@ -104,6 +111,25 @@ impl SessionStore for JsonSessionStore {
         Ok(program)
     }
 
+    fn save_program(&self, program: ProgramData) -> Result<ProgramData, StoreError> {
+        program.validate()?;
+        let _guard = self
+            .lock
+            .write()
+            .map_err(|_| StoreError::Config("store lock poisoned".to_string()))?;
+        fs::create_dir_all(&self.data_dir)?;
+        let json = serde_json::to_vec_pretty(&program)?;
+        let tmp_path = self.program_tmp_path();
+        let target_path = self.program_path();
+        {
+            let mut tmp_file = File::create(&tmp_path)?;
+            tmp_file.write_all(&json)?;
+            tmp_file.sync_all()?;
+        }
+        fs::rename(&tmp_path, &target_path)?;
+        Ok(program)
+    }
+
     fn load_workout_log(&self) -> Result<WorkoutLog, StoreError> {
         let _guard = self
             .lock
@@ -133,6 +159,21 @@ impl SessionStore for JsonSessionStore {
         log.sessions.insert(key, session.clone());
         self.write_workout_log_atomic_unlocked(&log)?;
         Ok(session)
+    }
+
+    fn delete_session(&self, week: u32, day_key: &str) -> Result<bool, StoreError> {
+        let _guard = self
+            .lock
+            .write()
+            .map_err(|_| StoreError::Config("store lock poisoned".to_string()))?;
+        let mut log = self.read_workout_log_unlocked()?;
+        let key = format!("w{week}_{}", day_key.trim());
+        if log.sessions.remove(&key).is_some() {
+            self.write_workout_log_atomic_unlocked(&log)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 
     fn merge_sessions(
@@ -235,6 +276,33 @@ mod tests {
     }
 
     #[test]
+    fn delete_session_removes_existing_and_returns_false_when_missing() {
+        let dir = tempdir().expect("tempdir should be created");
+        let store = JsonSessionStore::new(dir.path());
+
+        let missing = store
+            .delete_session(1, "upper1")
+            .expect("delete on missing should succeed");
+        assert!(!missing);
+
+        let session = sample_session(1, "upper1", "gym", "2026-01-05T10:00:00Z");
+        store
+            .upsert_session(session)
+            .expect("upsert should succeed");
+
+        let removed = store
+            .delete_session(1, "upper1")
+            .expect("delete on existing should succeed");
+        assert!(removed);
+        assert!(store.get_session(1, "upper1").unwrap().is_none());
+
+        let removed_again = store
+            .delete_session(1, "upper1")
+            .expect("second delete should succeed");
+        assert!(!removed_again);
+    }
+
+    #[test]
     fn merge_sessions_applies_lww_utc_conflict_resolution() {
         let dir = tempdir().expect("tempdir should be created");
         let store = JsonSessionStore::new(dir.path());
@@ -272,5 +340,36 @@ mod tests {
         assert_eq!(outcome.merged_sessions["w1_lower1"].profile, "gym");
         assert_eq!(outcome.merged_sessions["w1_upper2"].profile, "calisthenics");
         assert_eq!(outcome.merged_sessions["w1_lower2"].profile, "calisthenics");
+    }
+
+    #[test]
+    fn save_program_persists_atomically_and_reloads() {
+        use crate::models::{DaySpec, ProfileSpec, WeekSpec};
+
+        let dir = tempdir().expect("tempdir should be created");
+        let store = JsonSessionStore::new(dir.path());
+        let program = ProgramData {
+            schema_version: 1,
+            program_name: "Hybrid Block".to_string(),
+            available_profiles: vec![ProfileSpec {
+                key: "gym".to_string(),
+                label: "Gym".to_string(),
+            }],
+            weeks: vec![WeekSpec {
+                week: 1,
+                days: vec![DaySpec {
+                    day_key: "upper1".to_string(),
+                    label: "Upper 1".to_string(),
+                    profiles: BTreeMap::new(),
+                }],
+            }],
+        };
+
+        store
+            .save_program(program.clone())
+            .expect("save_program should succeed");
+        assert!(!dir.path().join(PROGRAM_TMP_FILE).exists());
+        let loaded = store.load_program().expect("load_program should succeed");
+        assert_eq!(loaded, program);
     }
 }

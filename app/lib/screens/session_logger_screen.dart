@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/workout_models.dart';
+import '../services/analytics.dart';
 import '../state/tracker_controller.dart';
 import '../theme/app_theme.dart';
 
@@ -45,6 +46,22 @@ String formatRestDuration(int totalSeconds) {
   final mins = (clamped ~/ 60).toString().padLeft(2, '0');
   final secs = (clamped % 60).toString().padLeft(2, '0');
   return '$mins:$secs';
+}
+
+String adjustLoadText(String current, double delta) {
+  final match = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(current);
+  if (match == null) {
+    return current;
+  }
+  final parsed = double.tryParse(match.group(0)!);
+  if (parsed == null) {
+    return current;
+  }
+  final next = (parsed + delta) < 0 ? 0.0 : (parsed + delta);
+  final formatted = next == next.roundToDouble()
+      ? next.toInt().toString()
+      : next.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  return current.replaceRange(match.start, match.end, formatted);
 }
 
 class SessionLoggerScreen extends StatefulWidget {
@@ -103,9 +120,17 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
   late final TextEditingController _notesController;
   final List<_EditableExercise> _exercises = [];
   bool _isSaving = false;
+  bool _isDirty = false;
+
+  void _markDirty() {
+    if (!_isDirty) {
+      setState(() => _isDirty = true);
+    }
+  }
 
   Timer? _restTimer;
   int _restSecondsLeft = 0;
+  bool _restCompleted = false;
 
   @override
   void initState() {
@@ -173,7 +198,10 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
 
   void _startRestTimer(int seconds) {
     _restTimer?.cancel();
-    setState(() => _restSecondsLeft = seconds);
+    setState(() {
+      _restSecondsLeft = seconds;
+      _restCompleted = false;
+    });
     _restTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
@@ -181,7 +209,14 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
       }
       if (_restSecondsLeft <= 1) {
         timer.cancel();
-        setState(() => _restSecondsLeft = 0);
+        setState(() {
+          _restSecondsLeft = 0;
+          _restCompleted = true;
+        });
+        HapticFeedback.heavyImpact();
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Rest timer complete!')));
       } else {
         setState(() => _restSecondsLeft--);
       }
@@ -190,7 +225,10 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
 
   void _stopRestTimer() {
     _restTimer?.cancel();
-    setState(() => _restSecondsLeft = 0);
+    setState(() {
+      _restSecondsLeft = 0;
+      _restCompleted = false;
+    });
   }
 
   void _addRestSeconds(int delta) {
@@ -238,6 +276,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
       setState(() {
         _dateController.text =
             '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+        _isDirty = true;
       });
     }
   }
@@ -255,6 +294,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
       setState(() {
         _timeController.text =
             '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+        _isDirty = true;
       });
     }
   }
@@ -275,6 +315,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
             rpeText: '',
           ),
         );
+        _isDirty = true;
       });
     }
   }
@@ -283,6 +324,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
     setState(() {
       final removed = _exercises.removeAt(index);
       removed.dispose();
+      _isDirty = true;
     });
   }
 
@@ -335,7 +377,89 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
     if (chosen != null && mounted) {
       setState(() {
         exercise.name = chosen;
+        _isDirty = true;
       });
+    }
+  }
+
+  Future<bool> _confirmDiscardChanges() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(dialogContext).maybePop(false),
+        },
+        child: Focus(
+          autofocus: true,
+          child: AlertDialog(
+            title: const Text('Discard unsaved changes?'),
+            content: const Text(
+              'You have unsaved edits in this session. Leave without saving?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Keep Editing'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return discard ?? false;
+  }
+
+  Future<void> _confirmClearSession() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(dialogContext).maybePop(false),
+        },
+        child: Focus(
+          autofocus: true,
+          child: AlertDialog(
+            title: const Text('Clear this logged session?'),
+            content: Text(
+              'This removes Week ${widget.week} ${widget.day.label} from your workout log.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Clear'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    setState(() => _isSaving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    await widget.controller.deleteSession(widget.week, widget.day.dayKey);
+    if (mounted) {
+      _isDirty = false;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Cleared Week ${widget.week} ${widget.day.label} (${widget.controller.isOnline ? 'synced' : 'offline pending delete'})',
+          ),
+        ),
+      );
+      navigator.pop();
     }
   }
 
@@ -390,13 +514,21 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final prExercises = detectNewPrExercises(
+      widget.controller.workoutLog,
+      record,
+    );
     await widget.controller.saveSession(record);
 
     if (mounted) {
+      _isDirty = false;
+      final prSuffix = prExercises.isNotEmpty
+          ? ' | New PR: ${prExercises.join(', ')}'
+          : '';
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Saved Week ${widget.week} ${widget.day.label} (${widget.controller.isOnline ? 'synced' : 'offline pending sync'})',
+            'Saved Week ${widget.week} ${widget.day.label} (${widget.controller.isOnline ? 'synced' : 'offline pending sync'})$prSuffix',
           ),
         ),
       );
@@ -409,146 +541,190 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
     final prevSession = _findPreviousWeekSession();
     final profiles = widget.program.availableProfiles;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Week ${widget.week} - ${widget.day.label}',
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton.icon(
-              onPressed: _isSaving ? null : _saveSession,
-              icon: const Icon(Icons.save),
-              label: const Text('Save'),
+    return PopScope(
+      canPop: !_isDirty,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || !_isDirty) {
+          return;
+        }
+        final navigator = Navigator.of(context);
+        final shouldDiscard = await _confirmDiscardChanges();
+        if (shouldDiscard && mounted) {
+          setState(() => _isDirty = false);
+          navigator.pop();
+        }
+      },
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.of(context).maybePop(),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Text(
+                'Week ${widget.week} - ${widget.day.label}',
+                overflow: TextOverflow.ellipsis,
+              ),
+              actions: [
+                if (_isExistingSession)
+                  IconButton(
+                    tooltip: 'Clear session',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: _isSaving ? null : _confirmClearSession,
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: FilledButton.icon(
+                    onPressed: _isSaving ? null : _saveSession,
+                    icon: const Icon(Icons.save),
+                    label: const Text('Save'),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _buildRestTimerCard(context),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
+            body: ListView(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Training Profile',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var i = 0; i < profiles.length; i++)
-                        ChoiceChip(
-                          label: Text(profiles[i].label),
-                          selected: _selectedProfile == profiles[i].key,
-                          selectedColor: AppTheme.profileColorForIndex(i)
-                              .withValues(alpha: 0.25),
-                          onSelected: (selected) {
-                            if (!selected ||
-                                _selectedProfile == profiles[i].key) {
-                              return;
-                            }
-                            setState(() {
-                              _selectedProfile = profiles[i].key;
-                              if (!_isExistingSession) {
-                                _loadExercisesFromProfile(_selectedProfile);
-                              }
-                            });
-                          },
+              children: [
+                _buildRestTimerCard(context),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Training Profile',
+                          style: Theme.of(context).textTheme.labelLarge,
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _dateController,
-                          decoration: InputDecoration(
-                            labelText: 'Date',
-                            border: const OutlineInputBorder(),
-                            isDense: true,
-                            suffixIcon: IconButton(
-                              tooltip: 'Pick date',
-                              icon: const Icon(Icons.calendar_today, size: 18),
-                              onPressed: _pickDate,
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (var i = 0; i < profiles.length; i++)
+                              ChoiceChip(
+                                label: Text(profiles[i].label),
+                                selected: _selectedProfile == profiles[i].key,
+                                selectedColor: AppTheme.profileColorForIndex(i)
+                                    .withValues(alpha: 0.25),
+                                onSelected: (selected) {
+                                  if (!selected ||
+                                      _selectedProfile == profiles[i].key) {
+                                    return;
+                                  }
+                                  setState(() {
+                                    _selectedProfile = profiles[i].key;
+                                    _isDirty = true;
+                                    if (!_isExistingSession) {
+                                      _loadExercisesFromProfile(
+                                        _selectedProfile,
+                                      );
+                                    }
+                                  });
+                                },
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _dateController,
+                                onChanged: (_) => _markDirty(),
+                                decoration: InputDecoration(
+                                  labelText: 'Date',
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                  suffixIcon: IconButton(
+                                    tooltip: 'Pick date',
+                                    icon: const Icon(
+                                      Icons.calendar_today,
+                                      size: 18,
+                                    ),
+                                    onPressed: _pickDate,
+                                  ),
+                                ),
+                              ),
                             ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: _timeController,
+                                onChanged: (_) => _markDirty(),
+                                decoration: InputDecoration(
+                                  labelText: 'Start Time',
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                  suffixIcon: IconButton(
+                                    tooltip: 'Pick time',
+                                    icon: const Icon(
+                                      Icons.access_time,
+                                      size: 18,
+                                    ),
+                                    onPressed: _pickTime,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _notesController,
+                          maxLines: 2,
+                          onChanged: (_) => _markDirty(),
+                          decoration: const InputDecoration(
+                            labelText: 'Session Notes',
+                            border: OutlineInputBorder(),
+                            isDense: true,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _timeController,
-                          decoration: InputDecoration(
-                            labelText: 'Start Time',
-                            border: const OutlineInputBorder(),
-                            isDense: true,
-                            suffixIcon: IconButton(
-                              tooltip: 'Pick time',
-                              icon: const Icon(Icons.access_time, size: 18),
-                              onPressed: _pickTime,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _notesController,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Session Notes',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                      ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 12),
+                for (var i = 0; i < _exercises.length; i++) ...[
+                  _buildExerciseCard(
+                    context,
+                    index: i,
+                    item: _exercises[i],
+                    prevSession: prevSession,
+                    profiles: profiles,
+                  ),
+                  const SizedBox(height: 10),
                 ],
-              ),
+                OutlinedButton.icon(
+                  onPressed: _showAddExerciseDialog,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add Exercise'),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _isSaving ? null : _saveSession,
+                  icon: const Icon(Icons.save),
+                  label: Text(_isSaving ? 'Saving...' : 'Save Session'),
+                ),
+                const SizedBox(height: 24),
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          for (var i = 0; i < _exercises.length; i++) ...[
-            _buildExerciseCard(
-              context,
-              index: i,
-              item: _exercises[i],
-              prevSession: prevSession,
-              profiles: profiles,
-            ),
-            const SizedBox(height: 10),
-          ],
-          OutlinedButton.icon(
-            onPressed: _showAddExerciseDialog,
-            icon: const Icon(Icons.add),
-            label: const Text('Add Exercise'),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _isSaving ? null : _saveSession,
-            icon: const Icon(Icons.save),
-            label: Text(_isSaving ? 'Saving...' : 'Save Session'),
-          ),
-          const SizedBox(height: 24),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildRestTimerCard(BuildContext context) {
     final active = _restSecondsLeft > 0;
+    final done = _restCompleted && !active;
     return Card(
-      color: active ? const Color(0xFF0C2A47) : null,
+      color: active
+          ? const Color(0xFF0C2A47)
+          : (done ? const Color(0xFF064E3B) : null),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Wrap(
@@ -556,12 +732,20 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Icon(Icons.timer_outlined, size: 20),
+            Icon(
+              done ? Icons.check_circle_outline : Icons.timer_outlined,
+              size: 20,
+              color: done ? const Color(0xFF34D399) : null,
+            ),
             Text(
-              active ? formatRestDuration(_restSecondsLeft) : 'Rest Timer',
+              active
+                  ? formatRestDuration(_restSecondsLeft)
+                  : (done ? 'Rest Done!' : 'Rest Timer'),
               style: Theme.of(context).textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
-                color: active ? const Color(0xFF38BDF8) : null,
+                color: active
+                    ? const Color(0xFF38BDF8)
+                    : (done ? const Color(0xFF34D399) : null),
               ),
             ),
             ActionChip(
@@ -583,6 +767,11 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
               ),
               ActionChip(label: const Text('Stop'), onPressed: _stopRestTimer),
             ],
+            if (done)
+              ActionChip(
+                label: const Text('Dismiss'),
+                onPressed: _stopRestTimer,
+              ),
           ],
         ),
       ),
@@ -644,6 +833,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                   setState(() {
                     item.loadController.text = prevEx.loadText;
                     item.repsController.text = prevEx.repsText;
+                    _isDirty = true;
                   });
                 },
                 child: Container(
@@ -684,6 +874,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                   flex: 2,
                   child: TextField(
                     controller: item.loadController,
+                    onChanged: (_) => _markDirty(),
                     decoration: const InputDecoration(
                       labelText: 'Load',
                       hintText: '10 kg/cable, BW',
@@ -697,6 +888,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                   flex: 2,
                   child: TextField(
                     controller: item.repsController,
+                    onChanged: (_) => _markDirty(),
                     decoration: const InputDecoration(
                       labelText: 'Reps',
                       hintText: '10, 10',
@@ -709,12 +901,46 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                 Expanded(
                   child: TextField(
                     controller: item.rpeController,
+                    onChanged: (_) => _markDirty(),
                     decoration: const InputDecoration(
                       labelText: 'RPE',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('-2.5 kg'),
+                  onPressed: () {
+                    final next = adjustLoadText(item.loadController.text, -2.5);
+                    if (next != item.loadController.text) {
+                      setState(() {
+                        item.loadController.text = next;
+                        _isDirty = true;
+                      });
+                    }
+                  },
+                ),
+                ActionChip(
+                  visualDensity: VisualDensity.compact,
+                  label: const Text('+2.5 kg'),
+                  onPressed: () {
+                    final next = adjustLoadText(item.loadController.text, 2.5);
+                    if (next != item.loadController.text) {
+                      setState(() {
+                        item.loadController.text = next;
+                        _isDirty = true;
+                      });
+                    }
+                  },
                 ),
               ],
             ),
@@ -735,7 +961,10 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                   DropdownMenuItem<String?>(value: p.key, child: Text(p.label)),
               ],
               onChanged: (value) {
-                setState(() => item.profileOverride = value);
+                setState(() {
+                  item.profileOverride = value;
+                  _isDirty = true;
+                });
               },
             ),
             if (spec != null) ...[
@@ -802,47 +1031,50 @@ class _AddExerciseDialogState extends State<_AddExerciseDialog> {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             Navigator.of(context).maybePop(),
       },
-      child: AlertDialog(
-        title: const Text('Add Exercise'),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _nameController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Exercise name',
-                  border: OutlineInputBorder(),
+      child: Focus(
+        autofocus: true,
+        child: AlertDialog(
+          title: const Text('Add Exercise'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: _nameController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Exercise name',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _targetController,
-                decoration: const InputDecoration(
-                  labelText: 'Target (e.g. 2 x 10-12)',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _targetController,
+                  decoration: const InputDecoration(
+                    labelText: 'Target (e.g. 2 x 10-12)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final name = _nameController.text.trim();
+                final target = _targetController.text.trim();
+                Navigator.of(context)
+                    .pop(name.isEmpty ? null : (name: name, target: target));
+              },
+              child: const Text('Add'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = _nameController.text.trim();
-              final target = _targetController.text.trim();
-              Navigator.of(context)
-                  .pop(name.isEmpty ? null : (name: name, target: target));
-            },
-            child: const Text('Add'),
-          ),
-        ],
       ),
     );
   }
@@ -880,46 +1112,49 @@ class _SwapExerciseDialogState extends State<_SwapExerciseDialog> {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             Navigator.of(context).maybePop(),
       },
-      child: AlertDialog(
-        title: const Text('Swap Exercise'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final opt in widget.options)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(opt),
-                    child: Text(opt, textAlign: TextAlign.center),
+      child: Focus(
+        autofocus: true,
+        child: AlertDialog(
+          title: const Text('Swap Exercise'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final opt in widget.options)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(opt),
+                      child: Text(opt, textAlign: TextAlign.center),
+                    ),
+                  ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _customController,
+                  decoration: const InputDecoration(
+                    labelText: 'Custom exercise name',
+                    border: OutlineInputBorder(),
                   ),
                 ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _customController,
-                decoration: const InputDecoration(
-                  labelText: 'Custom exercise name',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final text = _customController.text.trim();
+                Navigator.of(context).pop(text.isEmpty ? null : text);
+              },
+              child: const Text('Apply'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = _customController.text.trim();
-              Navigator.of(context).pop(text.isEmpty ? null : text);
-            },
-            child: const Text('Apply'),
-          ),
-        ],
       ),
     );
   }

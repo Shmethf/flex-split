@@ -4,6 +4,33 @@ All notable changes to FlexSplit follow [Semantic Versioning](https://semver.org
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
+### Added
+- **In-App Program Editor (`ProgramEditorScreen`):** Edit program name, add/remove training profiles, duplicate/delete weeks, add days, add/edit/reorder/delete exercises with cues and substitutions, and guard unsaved changes with `PopScope` and `Esc` dismissal.
+- **Program Save API (`PUT {API_PREFIX}/program`):** Backend validation (`ProgramData::validate`) and atomic write (`program.json.tmp` to `program.json`) synced with the Flutter client.
+- **Program JSON Import / Export:** In-editor dialog to inspect, copy, validate, and apply raw `program.json` payloads.
+- **Windows Maximized Launch:** Updated the Windows runner to open maximized (`SW_SHOWMAXIMIZED`) with the window title `FlexSplit`.
+
+## [1.2.0] - 2026-12-22
+
+### Added
+- **Exercise Stat Strip:** Added Best Load, Best Volume, Est. 1RM, Est. 3RM, and Est. 5RM tiles (Epley and inverse Epley estimates) above the chart for weighted lifts, with Best Reps and Sessions for bodyweight movements.
+- **Volume Chart Mode & PR Detection:** Added **Volume (kg)** chart toggle alongside **Top Load (kg)** and **Total Reps**, gold `PR` badges in exercise history, and `New PR:` callouts in the save snackbar when beating a previous best.
+- **Training Overview Metrics:** Added consecutive active-week streak pill, planned session completion bar, and percentage breakdowns on profile chips.
+
+## [1.1.0] - 2026-12-22
+
+### Added
+- **Delete Session (`DELETE {API_PREFIX}/sessions/{week}/{day_key}`):** Rust backend endpoint, `SessionStore::delete_session`, and CORS `DELETE` support, paired with an offline-safe pending delete queue and confirmation-gated **Clear session** button in Flutter.
+- **Unsaved-Changes Guard:** `PopScope` back guard with a **Discard unsaved changes?** dialog on `SessionLoggerScreen`.
+- **Rest Timer Completion Alert:** Haptic feedback, green `Rest Done!` card highlight, `Dismiss` chip, and snackbar when the countdown reaches `00:00`.
+- **Quick Load Steppers:** Compact `-2.5 kg` and `+2.5 kg` chips with unit preservation and zero clamping.
+- **Repo Line-Ending Hygiene:** `.gitattributes` pinning LF line endings for Flutter generated Windows plugin files.
+
+### Fixed
+- **Escape Key Dismissal:** Added `Focus(autofocus: true)` inside `CallbackShortcuts` across `SettingsDialog`, Add Exercise, Swap Exercise, and `SessionLoggerScreen`, and synced dirty state via `_markDirty()` so `Esc` closes clean screens immediately and triggers the discard prompt when edits are unsaved.
+
 ## [1.0.0] - 2026-12-21
 
 ### Added
