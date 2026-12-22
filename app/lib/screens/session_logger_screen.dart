@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/workout_models.dart';
+import '../services/analytics.dart';
 import '../state/tracker_controller.dart';
 import '../theme/app_theme.dart';
 
@@ -513,14 +514,21 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final prExercises = detectNewPrExercises(
+      widget.controller.workoutLog,
+      record,
+    );
     await widget.controller.saveSession(record);
 
     if (mounted) {
       _isDirty = false;
+      final prSuffix = prExercises.isNotEmpty
+          ? ' | New PR: ${prExercises.join(', ')}'
+          : '';
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'Saved Week ${widget.week} ${widget.day.label} (${widget.controller.isOnline ? 'synced' : 'offline pending sync'})',
+            'Saved Week ${widget.week} ${widget.day.label} (${widget.controller.isOnline ? 'synced' : 'offline pending sync'})$prSuffix',
           ),
         ),
       );

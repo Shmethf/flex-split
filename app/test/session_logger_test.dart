@@ -472,4 +472,100 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Open Logger'), findsOneWidget);
   });
+
+  testWidgets('shows New PR callout in snackbar when beating previous best', (
+    tester,
+  ) async {
+    final program = _sampleProgram();
+    final controller = TrackerController(
+      clientFactory: (settings) => FlexSplitApiClient(
+        baseUrl: settings.apiBaseUrl,
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/health')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'ok',
+                'service': 'flex-split-backend',
+                'version': '1.1.0',
+                'server_time': '2026-01-12T10:00:00Z',
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/program')) {
+            return http.Response(jsonEncode(program.toJson()), 200);
+          }
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final clientSessions = Map<String, dynamic>.from(
+            body['client_sessions'] as Map<String, dynamic>,
+          );
+          return http.Response(
+            jsonEncode({
+              'merged_sessions': clientSessions,
+              'updated_on_server': clientSessions.keys.toList(),
+              'hook_executed': false,
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+
+    await controller.saveSession(
+      SessionRecord(
+        week: 1,
+        dayKey: 'upper1',
+        profile: 'gym',
+        date: '2026-01-05',
+        updatedAt: DateTime.parse('2026-01-05T10:00:00Z'),
+        exercises: const [
+          ExerciseLog(
+            exerciseName: 'Incline DB Press',
+            loadText: '20 kg',
+            repsText: '10, 10',
+            sets: [
+              SetEntry(setNumber: 1, loadKg: 20.0, reps: 10, isDropSet: false),
+              SetEntry(setNumber: 2, loadKg: 20.0, reps: 10, isDropSet: false),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SessionLoggerScreen(
+                        controller: controller,
+                        program: program,
+                        week: 2,
+                        day: program.weeks[1].days[0],
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open Logger'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open Logger'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'Load'), '25 kg');
+    await tester.enterText(find.widgetWithText(TextField, 'Reps'), '10, 10');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('New PR: Incline DB Press'), findsOneWidget);
+  });
 }
