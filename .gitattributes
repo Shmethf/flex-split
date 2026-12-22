@@ -1,0 +1,2 @@
+# Flutter regenerates Windows plugin registrant files with LF line endings
+app/windows/flutter/generated_* text eol=lf
