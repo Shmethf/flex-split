@@ -418,4 +418,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.workoutLog.sessions.containsKey('w1_upper1'), isFalse);
   });
+
+  testWidgets('closes SessionLoggerScreen on Escape and honors unsaved guard', (
+    tester,
+  ) async {
+    final program = _sampleProgram();
+    final controller = TrackerController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SessionLoggerScreen(
+                        controller: controller,
+                        program: program,
+                        week: 1,
+                        day: program.weeks[0].days[0],
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open Logger'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open Logger'));
+    await tester.pumpAndSettle();
+    expect(find.text('Incline DB Press'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Open Logger'), findsOneWidget);
+
+    await tester.tap(find.text('Open Logger'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Load'), '20 kg');
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Discard unsaved changes?'), findsOneWidget);
+
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Logger'), findsOneWidget);
+  });
 }
