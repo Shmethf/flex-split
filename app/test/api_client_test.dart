@@ -105,4 +105,23 @@ void main() {
     );
     expect(() => client.checkHealth(), throwsA(isA<TimeoutException>()));
   });
+
+  test('deleteSession sends DELETE with Bearer token', () async {
+    final mock = MockClient((request) async {
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/api/sessions/1/upper1');
+      expect(request.headers['Authorization'], 'Bearer valid-token');
+      return http.Response(
+        jsonEncode({'deleted': true, 'session_key': 'w1_upper1'}),
+        200,
+      );
+    });
+
+    final client = FlexSplitApiClient(
+      baseUrl: 'http://127.0.0.1:8765/api',
+      authToken: 'valid-token',
+      httpClient: mock,
+    );
+    await client.deleteSession(1, 'upper1');
+  });
 }

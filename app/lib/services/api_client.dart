@@ -94,6 +94,13 @@ class FlexSplitApiClient {
     return SessionRecord.fromJson(decoded['session'] as Map<String, dynamic>);
   }
 
+  Future<void> deleteSession(int week, String dayKey) async {
+    final response = await _client
+        .delete(_uri('/sessions/$week/$dayKey'), headers: _headers())
+        .timeout(timeout);
+    _decodeJson(response);
+  }
+
   Future<SyncResponse> syncSessions(
     Map<String, SessionRecord> clientSessions,
   ) async {

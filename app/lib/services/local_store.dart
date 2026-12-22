@@ -10,6 +10,7 @@ class LocalWorkoutStore {
   static const _keyProgram = 'flex_split_program_json';
   static const _keyWorkoutLog = 'flex_split_workout_log_json';
   static const _keyPendingKeys = 'flex_split_pending_sync_keys';
+  static const _keyPendingDeleteKeys = 'flex_split_pending_delete_keys';
 
   Future<SharedPreferences> _prefs() => SharedPreferences.getInstance();
 
@@ -65,5 +66,15 @@ class LocalWorkoutStore {
   Future<void> savePendingSyncKeys(Set<String> keys) async {
     final prefs = await _prefs();
     await prefs.setStringList(_keyPendingKeys, keys.toList()..sort());
+  }
+
+  Future<Set<String>> loadPendingDeleteKeys() async {
+    final prefs = await _prefs();
+    return (prefs.getStringList(_keyPendingDeleteKeys) ?? const []).toSet();
+  }
+
+  Future<void> savePendingDeleteKeys(Set<String> keys) async {
+    final prefs = await _prefs();
+    await prefs.setStringList(_keyPendingDeleteKeys, keys.toList()..sort());
   }
 }

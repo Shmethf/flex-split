@@ -4,6 +4,18 @@ All notable changes to FlexSplit follow [Semantic Versioning](https://semver.org
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+### Added
+- **Delete Session (`DELETE {API_PREFIX}/sessions/{week}/{day_key}`):** Rust backend endpoint, `SessionStore::delete_session`, and CORS `DELETE` support, paired with an offline-safe pending delete queue and confirmation-gated **Clear session** button in Flutter.
+- **Unsaved-Changes Guard:** `PopScope` back guard with a **Discard unsaved changes?** dialog on `SessionLoggerScreen`.
+- **Rest Timer Completion Alert:** Haptic feedback, green `Rest Done!` card highlight, `Dismiss` chip, and snackbar when the countdown reaches `00:00`.
+- **Quick Load Steppers:** Compact `-2.5 kg` and `+2.5 kg` chips with unit preservation and zero clamping.
+- **Repo Line-Ending Hygiene:** `.gitattributes` pinning LF line endings for Flutter generated Windows plugin files.
+
+### Fixed
+- **Escape Key Dismissal:** Added `Focus(autofocus: true)` inside `CallbackShortcuts` across `SettingsDialog`, Add Exercise, Swap Exercise, and `SessionLoggerScreen`, and synced dirty state via `_markDirty()` so `Esc` closes clean screens immediately and triggers the discard prompt when edits are unsaved.
+
 ## [1.0.0] - 2026-12-21
 
 ### Added
