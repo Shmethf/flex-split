@@ -4,6 +4,21 @@ All notable changes to FlexSplit follow [Semantic Versioning](https://semver.org
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
+### Added
+- **In-App Program Editor (`ProgramEditorScreen`):** Edit program name, add/remove training profiles, duplicate/delete weeks, add days, add/edit/reorder/delete exercises with cues and substitutions, and guard unsaved changes with `PopScope` and `Esc` dismissal.
+- **Program Save API (`PUT {API_PREFIX}/program`):** Backend validation (`ProgramData::validate`) and atomic write (`program.json.tmp` to `program.json`) synced with the Flutter client.
+- **Program JSON Import / Export:** In-editor dialog to inspect, copy, validate, and apply raw `program.json` payloads.
+- **Windows Maximized Launch:** Updated the Windows runner to open maximized (`SW_SHOWMAXIMIZED`) with the window title `FlexSplit`.
+
+## [1.2.0] - 2026-12-22
+
+### Added
+- **Exercise Stat Strip:** Added Best Load, Best Volume, Est. 1RM, Est. 3RM, and Est. 5RM tiles (Epley and inverse Epley estimates) above the chart for weighted lifts, with Best Reps and Sessions for bodyweight movements.
+- **Volume Chart Mode & PR Detection:** Added **Volume (kg)** chart toggle alongside **Top Load (kg)** and **Total Reps**, gold `PR` badges in exercise history, and `New PR:` callouts in the save snackbar when beating a previous best.
+- **Training Overview Metrics:** Added consecutive active-week streak pill, planned session completion bar, and percentage breakdowns on profile chips.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
