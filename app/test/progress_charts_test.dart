@@ -276,6 +276,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('2w streak'), findsOneWidget);
+    expect(find.text('Est. 1RM (kg)'), findsNothing);
+    expect(find.text('Best Load'), findsOneWidget);
+    expect(find.text('50 kg'), findsOneWidget);
+    expect(find.text('Est. 1RM'), findsOneWidget);
+    expect(find.text('70 kg'), findsOneWidget);
+    expect(find.text('Best Volume'), findsOneWidget);
+    expect(find.text('1100 kg'), findsOneWidget);
+
     await tester.scrollUntilVisible(
       find.text('History: Cable Row'),
       200,
@@ -285,13 +293,10 @@ void main() {
     expect(find.text('PR'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('Est. 1RM (kg)'),
+      find.text('Volume (kg)'),
       -200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Est. 1RM (kg)'));
-    await tester.pumpAndSettle();
-
     await tester.tap(find.text('Volume (kg)'));
     await tester.pumpAndSettle();
 
@@ -388,6 +393,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Est. 1RM'), findsNothing);
+    expect(find.text('Best Reps'), findsOneWidget);
     expect(
       find.text(
         'No numeric load logged yet. Switch to Total Reps for bodyweight movements.',

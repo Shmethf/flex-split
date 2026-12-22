@@ -10,7 +10,13 @@ import '../theme/app_theme.dart';
 
 export '../services/analytics.dart';
 
-enum _ChartMetric { topLoadKg, estimated1RmKg, totalVolumeKg, totalReps }
+enum _ChartMetric { topLoadKg, totalVolumeKg, totalReps }
+
+String _fmtKg(double value) {
+  return (value - value.roundToDouble()).abs() < 0.05
+      ? value.round().toString()
+      : value.toStringAsFixed(1);
+}
 
 class ProgressChartsScreen extends StatefulWidget {
   const ProgressChartsScreen({super.key, required this.controller});
@@ -99,6 +105,31 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
         : _metric;
 
     final overview = computeTrainingOverview(log, program);
+
+    double? bestLoad;
+    double? bestE1Rm;
+    double? bestVolume;
+    var bestReps = 0;
+    for (final p in points) {
+      if (p.topLoadKg != null) {
+        bestLoad = bestLoad == null
+            ? p.topLoadKg
+            : math.max(bestLoad, p.topLoadKg!);
+      }
+      if (p.estimated1RmKg != null) {
+        bestE1Rm = bestE1Rm == null
+            ? p.estimated1RmKg
+            : math.max(bestE1Rm, p.estimated1RmKg!);
+      }
+      if (p.totalVolumeKg != null) {
+        bestVolume = bestVolume == null
+            ? p.totalVolumeKg
+            : math.max(bestVolume, p.totalVolumeKg!);
+      }
+      if (p.totalReps > bestReps) {
+        bestReps = p.totalReps;
+      }
+    }
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -194,6 +225,15 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
+                  _ExerciseStatStrip(
+                    hasNumericLoad: hasNumericLoad,
+                    bestLoad: bestLoad,
+                    bestE1Rm: bestE1Rm,
+                    bestVolume: bestVolume,
+                    bestReps: bestReps,
+                    sessionCount: points.length,
+                  ),
+                  const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -204,18 +244,6 @@ class _ProgressChartsScreenState extends State<ProgressChartsScreen> {
                         onSelected: (selected) {
                           if (selected && hasNumericLoad) {
                             setState(() => _metric = _ChartMetric.topLoadKg);
-                          }
-                        },
-                      ),
-                      ChoiceChip(
-                        label: const Text('Est. 1RM (kg)'),
-                        selected:
-                            effectiveMetric == _ChartMetric.estimated1RmKg,
-                        onSelected: (selected) {
-                          if (selected && hasNumericLoad) {
-                            setState(
-                              () => _metric = _ChartMetric.estimated1RmKg,
-                            );
                           }
                         },
                       ),
@@ -340,7 +368,6 @@ class _ExerciseLineChart extends StatelessWidget {
   double? _valueForPoint(ExerciseProgressPoint p) {
     return switch (metric) {
       _ChartMetric.topLoadKg => p.topLoadKg,
-      _ChartMetric.estimated1RmKg => p.estimated1RmKg,
       _ChartMetric.totalVolumeKg => p.totalVolumeKg,
       _ChartMetric.totalReps => p.totalReps.toDouble(),
     };
@@ -349,13 +376,9 @@ class _ExerciseLineChart extends StatelessWidget {
   String _metricTooltipLine(ExerciseProgressPoint p) {
     return switch (metric) {
       _ChartMetric.topLoadKg => '${p.repsText} @ ${p.loadText}',
-      _ChartMetric.estimated1RmKg =>
-        p.estimated1RmKg != null
-            ? 'Est. 1RM: ${p.estimated1RmKg!.toStringAsFixed(1)} kg'
-            : '${p.repsText} @ ${p.loadText}',
       _ChartMetric.totalVolumeKg =>
         p.totalVolumeKg != null
-            ? 'Volume: ${p.totalVolumeKg!.toStringAsFixed(p.totalVolumeKg! % 1 == 0 ? 0 : 1)} kg'
+            ? 'Volume: ${_fmtKg(p.totalVolumeKg!)} kg'
             : '${p.repsText} @ ${p.loadText}',
       _ChartMetric.totalReps => '${p.totalReps} total reps',
     };
@@ -478,6 +501,116 @@ class _ExerciseLineChart extends StatelessWidget {
               show: true,
               color: accent.withValues(alpha: 0.14),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExerciseStatStrip extends StatelessWidget {
+  const _ExerciseStatStrip({
+    required this.hasNumericLoad,
+    required this.bestLoad,
+    required this.bestE1Rm,
+    required this.bestVolume,
+    required this.bestReps,
+    required this.sessionCount,
+  });
+
+  final bool hasNumericLoad;
+  final double? bestLoad;
+  final double? bestE1Rm;
+  final double? bestVolume;
+  final int bestReps;
+  final int sessionCount;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!hasNumericLoad) {
+      return Row(
+        children: [
+          Expanded(
+            child: _StatTile(label: 'Best Reps', value: '$bestReps reps'),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _StatTile(label: 'Sessions', value: '$sessionCount'),
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: _StatTile(
+            label: 'Best Load',
+            value: bestLoad != null ? '${_fmtKg(bestLoad!)} kg' : '-',
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _StatTile(
+            label: 'Est. 1RM',
+            value: bestE1Rm != null ? '${_fmtKg(bestE1Rm!)} kg' : '-',
+            highlighted: true,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _StatTile(
+            label: 'Best Volume',
+            value: bestVolume != null ? '${_fmtKg(bestVolume!)} kg' : '-',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.label,
+    required this.value,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final String value;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFF38BDF8);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: highlighted
+            ? accent.withValues(alpha: 0.12)
+            : const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: highlighted
+              ? accent.withValues(alpha: 0.5)
+              : const Color(0xFF334155),
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: highlighted ? accent : null,
+            ),
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
