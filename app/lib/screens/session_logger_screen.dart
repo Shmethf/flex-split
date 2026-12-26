@@ -11,24 +11,67 @@ import '../widgets/session/session_dialogs.dart';
 import '../widgets/session/session_exercise_card.dart';
 import '../widgets/session/session_rest_timer_card.dart';
 
-List<SetEntry> parseSetEntries(String loadText, String repsText) {
+double? _parseLoadKg(String loadText) {
   final loadLower = loadText.trim().toLowerCase();
-  double? loadKg;
-  if (loadLower.isNotEmpty && !loadLower.startsWith('bw')) {
-    final match = RegExp(r'\d+(?:\.\d+)?').firstMatch(loadLower);
-    if (match != null) {
-      loadKg = double.tryParse(match.group(0)!);
-    }
+  if (loadLower.isEmpty || loadLower.startsWith('bw')) {
+    return null;
   }
+  final match = RegExp(r'\d+(?:\.\d+)?').firstMatch(loadLower);
+  return match != null ? double.tryParse(match.group(0)!) : null;
+}
+
+String _formatLoadNumber(double value) {
+  return value == value.roundToDouble()
+      ? value.toInt().toString()
+      : value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+}
+
+int parseTargetSetCount(String? target, {int fallback = 1}) {
+  if (target == null || target.trim().isEmpty) {
+    return fallback;
+  }
+  final match = RegExp(r'^(\d+)\s*[xX]').firstMatch(target.trim());
+  if (match == null) {
+    return fallback;
+  }
+  final parsed = int.tryParse(match.group(1)!);
+  if (parsed == null) {
+    return fallback;
+  }
+  return parsed.clamp(1, 20);
+}
+
+List<SetEntry> parseSetEntries(String loadText, String repsText) {
+  final trimmedLoad = loadText.trim();
+  final loadParts = (trimmedLoad.isEmpty || trimmedLoad == '-')
+      ? const <String>[]
+      : trimmedLoad
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
 
   final hasDrop =
-      repsText.toLowerCase().contains('drop') || loadLower.contains('drop');
+      repsText.toLowerCase().contains('drop') ||
+      trimmedLoad.toLowerCase().contains('drop');
   final repMatches = RegExp(r'\d+').allMatches(repsText).toList();
   final sets = <SetEntry>[];
+  var lastLoad = '';
+
   for (var i = 0; i < repMatches.length; i++) {
     final reps = int.tryParse(repMatches[i].group(0)!);
+    final rawLoad = i < loadParts.length ? loadParts[i] : '';
+    final effectiveLoad = rawLoad.isNotEmpty ? rawLoad : lastLoad;
+    if (effectiveLoad.isNotEmpty) {
+      lastLoad = effectiveLoad;
+    }
     sets.add(
-      SetEntry(setNumber: i + 1, loadKg: loadKg, reps: reps, isDropSet: false),
+      SetEntry(
+        setNumber: i + 1,
+        loadKg: _parseLoadKg(effectiveLoad),
+        reps: reps,
+        isDropSet: false,
+      ),
     );
   }
   if (hasDrop) {
@@ -42,6 +85,126 @@ List<SetEntry> parseSetEntries(String loadText, String repsText) {
     );
   }
   return sets;
+}
+
+List<EditableSetRow> buildEditableSetRowsFromLog(
+  ExerciseLog ex, {
+  int minSets = 1,
+}) {
+  final trimmedLoad = ex.loadText.trim();
+  final trimmedReps = ex.repsText.trim();
+
+  final loadParts = (trimmedLoad.isEmpty || trimmedLoad == '-')
+      ? const <String>[]
+      : trimmedLoad.split(',').map((e) => e.trim()).toList();
+  final repParts = (trimmedReps.isEmpty || trimmedReps == '-')
+      ? const <String>[]
+      : trimmedReps.split(',').map((e) => e.trim()).toList();
+
+  if (loadParts.isNotEmpty && repParts.isNotEmpty) {
+    final count = loadParts.length > repParts.length
+        ? loadParts.length
+        : repParts.length;
+    final rows = <EditableSetRow>[];
+    for (var i = 0; i < count; i++) {
+      final load = loadParts.length == 1
+          ? (i == 0 ? loadParts[0] : '')
+          : (i < loadParts.length ? loadParts[i] : '');
+      final reps = i < repParts.length ? repParts[i] : '';
+      rows.add(EditableSetRow(loadText: load, repsText: reps));
+    }
+    return rows;
+  }
+
+  if (ex.sets.isNotEmpty) {
+    return [
+      for (final s in ex.sets)
+        EditableSetRow(
+          loadText: s.loadKg != null ? _formatLoadNumber(s.loadKg!) : '',
+          repsText: s.reps != null
+              ? s.reps!.toString()
+              : (s.isDropSet ? 'drop' : ''),
+        ),
+    ];
+  }
+
+  final safeMin = minSets.clamp(1, 20);
+  if (loadParts.isNotEmpty) {
+    final count = loadParts.length > safeMin ? loadParts.length : safeMin;
+    return [
+      for (var i = 0; i < count; i++)
+        EditableSetRow(
+          loadText: i < loadParts.length ? loadParts[i] : '',
+          repsText: '',
+        ),
+    ];
+  }
+  if (repParts.isNotEmpty) {
+    final count = repParts.length > safeMin ? repParts.length : safeMin;
+    return [
+      for (var i = 0; i < count; i++)
+        EditableSetRow(
+          loadText: '',
+          repsText: i < repParts.length ? repParts[i] : '',
+        ),
+    ];
+  }
+
+  return [for (var i = 0; i < safeMin; i++) EditableSetRow()];
+}
+
+({String loadText, String repsText, List<SetEntry> sets}) serializeSetRows(
+  List<EditableSetRow> rows,
+) {
+  final effectiveLoads = <String>[];
+  final keptReps = <String>[];
+  final sets = <SetEntry>[];
+  var lastLoad = '';
+
+  for (final row in rows) {
+    final rawLoad = row.loadController.text.trim();
+    final rawReps = row.repsController.text.trim();
+    if (rawLoad.isEmpty && rawReps.isEmpty) {
+      continue;
+    }
+
+    final effectiveLoad = rawLoad.isNotEmpty ? rawLoad : lastLoad;
+    if (effectiveLoad.isNotEmpty) {
+      lastLoad = effectiveLoad;
+    }
+    effectiveLoads.add(effectiveLoad);
+    if (rawReps.isNotEmpty) {
+      keptReps.add(rawReps);
+    }
+
+    final isDrop =
+        rawReps.toLowerCase().contains('drop') ||
+        effectiveLoad.toLowerCase().contains('drop');
+    final repMatch = RegExp(r'\d+').firstMatch(rawReps);
+    final reps = repMatch != null ? int.tryParse(repMatch.group(0)!) : null;
+    sets.add(
+      SetEntry(
+        setNumber: sets.length + 1,
+        loadKg: _parseLoadKg(effectiveLoad),
+        reps: reps,
+        isDropSet: isDrop,
+      ),
+    );
+  }
+
+  final nonEmptyLoads = effectiveLoads.where((l) => l.isNotEmpty).toList();
+  String loadText;
+  if (nonEmptyLoads.isEmpty) {
+    loadText = '-';
+  } else if (nonEmptyLoads.toSet().length == 1 &&
+      effectiveLoads.every((l) => l == nonEmptyLoads.first)) {
+    loadText = nonEmptyLoads.first;
+  } else {
+    loadText = nonEmptyLoads.join(', ');
+  }
+
+  final repsText = keptReps.isEmpty ? '-' : keptReps.join(', ');
+  return (loadText: loadText, repsText: repsText, sets: sets);
 }
 
 String formatRestDuration(int totalSeconds) {
@@ -96,9 +259,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
   bool _isDirty = false;
 
   void _markDirty() {
-    if (!_isDirty) {
-      setState(() => _isDirty = true);
-    }
+    setState(() => _isDirty = true);
   }
 
   Timer? _restTimer;
@@ -139,15 +300,18 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
       final specs = widget.day.profiles[_selectedProfile] ?? const [];
       for (var i = 0; i < existing.exercises.length; i++) {
         final ex = existing.exercises[i];
+        final spec = i < specs.length ? specs[i] : null;
         _exercises.add(
           EditableSessionExercise(
             name: ex.exerciseName,
             profileOverride: ex.profileOverride,
             target: ex.target,
             mode: ex.mode,
-            spec: i < specs.length ? specs[i] : null,
-            loadText: ex.loadText,
-            repsText: ex.repsText,
+            spec: spec,
+            setRows: buildEditableSetRowsFromLog(
+              ex,
+              minSets: spec?.workingSets ?? 1,
+            ),
             rpeText: ex.rpe ?? '',
           ),
         );
@@ -220,6 +384,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
 
     final specs = widget.day.profiles[profileKey] ?? const [];
     for (final spec in specs) {
+      final setCount = (spec.workingSets ?? 1).clamp(1, 20);
       final target =
           '${spec.workingSets ?? 1} x ${spec.targetReps ?? 'target'}';
       _exercises.add(
@@ -228,8 +393,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
           target: target,
           mode: spec.mode,
           spec: spec,
-          loadText: '',
-          repsText: '',
+          setRows: [for (var i = 0; i < setCount; i++) EditableSetRow()],
           rpeText: spec.targetRpe ?? '',
         ),
       );
@@ -278,13 +442,13 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
       builder: (_) => const SessionAddExerciseDialog(),
     );
     if (result != null && result.name.isNotEmpty && mounted) {
+      final setCount = parseTargetSetCount(result.target);
       setState(() {
         _exercises.add(
           EditableSessionExercise(
             name: result.name,
             target: result.target.isEmpty ? null : result.target,
-            loadText: '',
-            repsText: '',
+            setRows: [for (var i = 0; i < setCount; i++) EditableSetRow()],
             rpeText: '',
           ),
         );
@@ -329,6 +493,49 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
     }
     if (index < prev.exercises.length) {
       return prev.exercises[index];
+    }
+    return null;
+  }
+
+  ({SessionRecord session, ExerciseLog exercise})? _findMostRecentExerciseLog(
+    SessionRecord? prevSameDay,
+    int index,
+    String currentName,
+  ) {
+    final direct = _matchPreviousExercise(prevSameDay, index, currentName);
+    if (prevSameDay != null && direct != null) {
+      return (session: prevSameDay, exercise: direct);
+    }
+
+    final currentKey = 'w${widget.week}_${widget.day.dayKey}';
+    final normalized = currentName.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return null;
+    }
+
+    SessionRecord? bestSession;
+    ExerciseLog? bestExercise;
+    for (final session in widget.controller.workoutLog.sessions.values) {
+      if (session.sessionKey == currentKey) {
+        continue;
+      }
+      for (final ex in session.exercises) {
+        if (ex.exerciseName.trim().toLowerCase() != normalized) {
+          continue;
+        }
+        final isNewer =
+            bestSession == null ||
+            session.week > bestSession.week ||
+            (session.week == bestSession.week &&
+                session.date.compareTo(bestSession.date) > 0);
+        if (isNewer) {
+          bestSession = session;
+          bestExercise = ex;
+        }
+      }
+    }
+    if (bestSession != null && bestExercise != null) {
+      return (session: bestSession, exercise: bestExercise);
     }
     return null;
   }
@@ -454,8 +661,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
 
     final exercises = <ExerciseLog>[];
     for (final item in _exercises) {
-      final loadText = item.loadController.text.trim();
-      final repsText = item.repsController.text.trim();
+      final serialized = serializeSetRows(item.setRows);
       final rpeText = item.rpeController.text.trim();
       exercises.add(
         ExerciseLog(
@@ -463,9 +669,9 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
           profileOverride: item.profileOverride,
           target: item.target,
           mode: item.mode,
-          loadText: loadText.isEmpty ? '-' : loadText,
-          repsText: repsText.isEmpty ? '-' : repsText,
-          sets: parseSetEntries(loadText, repsText),
+          loadText: serialized.loadText,
+          repsText: serialized.repsText,
+          sets: serialized.sets,
           rpe: rpeText.isEmpty ? null : rpeText,
           notes: null,
         ),
@@ -674,14 +880,16 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                   Builder(
                     builder: (_) {
                       final item = _exercises[i];
-                      final prevEx = _matchPreviousExercise(
+                      final matched = _findMostRecentExerciseLog(
                         prevSession,
                         i,
                         item.name,
                       );
+                      final matchedSession = matched?.session;
+                      final prevEx = matched?.exercise;
                       return SessionExerciseCard(
                         item: item,
-                        prevSession: prevSession,
+                        prevSession: matchedSession,
                         prevExercise: prevEx,
                         profiles: profiles,
                         onSwap: () => _showSwapDialog(item),
@@ -692,22 +900,51 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                             return;
                           }
                           setState(() {
-                            item.loadController.text = prevEx.loadText;
-                            item.repsController.text = prevEx.repsText;
+                            item.replaceSetRows(
+                              buildEditableSetRowsFromLog(
+                                prevEx,
+                                minSets: item.spec?.workingSets ?? 1,
+                              ),
+                            );
                             _isDirty = true;
                           });
                         },
                         onAdjustLoad: (delta) {
+                          var targetRow = item.setRows.first;
+                          for (var r = item.setRows.length - 1; r >= 0; r--) {
+                            if (item.setRows[r].loadController.text
+                                .trim()
+                                .isNotEmpty) {
+                              targetRow = item.setRows[r];
+                              break;
+                            }
+                          }
                           final next = adjustLoadText(
-                            item.loadController.text,
+                            targetRow.loadController.text,
                             delta,
                           );
-                          if (next != item.loadController.text) {
+                          if (next != targetRow.loadController.text) {
                             setState(() {
-                              item.loadController.text = next;
+                              targetRow.loadController.text = next;
                               _isDirty = true;
                             });
                           }
+                        },
+                        onAddSet: () {
+                          setState(() {
+                            item.setRows.add(EditableSetRow());
+                            _isDirty = true;
+                          });
+                        },
+                        onRemoveSet: (setIndex) {
+                          if (item.setRows.length <= 1) {
+                            return;
+                          }
+                          setState(() {
+                            final removed = item.setRows.removeAt(setIndex);
+                            removed.dispose();
+                            _isDirty = true;
+                          });
                         },
                         onProfileOverrideChanged: (value) {
                           setState(() {
