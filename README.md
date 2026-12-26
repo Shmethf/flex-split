@@ -18,6 +18,8 @@ This project was born from spreadsheet misery. Trying to track a split while bou
 | :--- | :--- |
 | `.env.example` | Template for server host, port, API prefix, CORS, auth token, and optional sync hooks |
 | `run_dev.ps1` | Single PowerShell script to run, test, and build backend + app |
+| `dev_launcher.ps1` | Native Windows WPF GUI launcher wrapping `run_dev.ps1` actions |
+| `FlexSplit Dev.bat` | Double-clickable shortcut that opens `dev_launcher.ps1` |
 | `data/program.example.json` | Generic template for multi-profile training programs |
 | `data/workout_log.example.json` | Generic template for logged workout sessions |
 
@@ -46,6 +48,9 @@ cp data/workout_log.example.json data/workout_log.json
 Edit ports (`SERVER_PORT`), route prefix (`API_PREFIX`), CORS origins, optional `API_AUTH_TOKEN`, `MARKDOWN_EXPORT_DIR`, and `POST_SYNC_HOOK` inside `.env`.
 
 ### 3. Run the backend and app
+
+**Windows (GUI Launcher):**
+Double-click `FlexSplit Dev.bat` (or run `.\dev_launcher.ps1`) to open the desktop launcher with buttons to start the server, start the app, run tests, build binaries, and view live logs.
 
 **Windows (PowerShell):**
 ```powershell

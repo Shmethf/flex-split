@@ -179,9 +179,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<TextField>(find.widgetWithText(TextField, 'Load'))
+          .widget<TextField>(find.byKey(const Key('set_0_load')))
           .controller
           ?.text,
+      '20 kg',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('set_1_load')))
+          .controller
+          ?.text,
+      '',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('set_1_load')))
+          .decoration
+          ?.hintText,
       '20 kg',
     );
 
@@ -196,10 +210,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ring Push-Up'), findsOneWidget);
 
-    final loadField = find.widgetWithText(TextField, 'Load');
-    final repsField = find.widgetWithText(TextField, 'Reps');
-    await tester.enterText(loadField, 'BW');
-    await tester.enterText(repsField, '12, 11');
+    await tester.enterText(find.byKey(const Key('set_0_load')), 'BW');
+    await tester.enterText(find.byKey(const Key('set_0_reps')), '12');
+    await tester.enterText(find.byKey(const Key('set_1_reps')), '11');
 
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -207,6 +220,7 @@ void main() {
     final saved = controller.workoutLog.sessions['w2_upper1'];
     expect(saved, isNotNull);
     expect(saved!.profile, 'calisthenics');
+    expect(saved.exercises.first.loadText, 'BW');
     expect(saved.exercises.first.repsText, '12, 11');
   });
 
@@ -312,12 +326,14 @@ void main() {
 
     await tester.tap(find.text('Open Logger'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Load'), '20 kg');
+    await tester.enterText(find.byKey(const Key('set_0_load')), '20 kg');
+    await tester.ensureVisible(find.text('+2.5 kg'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('+2.5 kg'));
     await tester.pump();
     expect(
       tester
-          .widget<TextField>(find.widgetWithText(TextField, 'Load'))
+          .widget<TextField>(find.byKey(const Key('set_0_load')))
           .controller
           ?.text,
       '22.5 kg',
@@ -461,7 +477,7 @@ void main() {
 
     await tester.tap(find.text('Open Logger'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Load'), '20 kg');
+    await tester.enterText(find.byKey(const Key('set_0_load')), '20 kg');
     await tester.pump();
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -561,11 +577,333 @@ void main() {
     await tester.tap(find.text('Open Logger'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.widgetWithText(TextField, 'Load'), '25 kg');
-    await tester.enterText(find.widgetWithText(TextField, 'Reps'), '10, 10');
+    await tester.enterText(find.byKey(const Key('set_0_load')), '25 kg');
+    await tester.enterText(find.byKey(const Key('set_0_reps')), '10');
+    await tester.enterText(find.byKey(const Key('set_1_reps')), '10');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('New PR: Incline DB Press'), findsOneWidget);
   });
+
+  test('parseSetEntries handles multi-load comma-separated sets', () {
+    final multi = parseSetEntries('5, 7.5', '15, 17');
+    expect(multi.length, 2);
+    expect(multi[0].loadKg, 5.0);
+    expect(multi[0].reps, 15);
+    expect(multi[1].loadKg, 7.5);
+    expect(multi[1].reps, 17);
+  });
+
+  testWidgets(
+    'logs separate multi-load set rows, inherits load, and shows expected reps hint',
+    (tester) async {
+      final program = _sampleProgram();
+      final controller = TrackerController();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SessionLoggerScreen(
+            controller: controller,
+            program: program,
+            week: 1,
+            day: program.weeks[0].days[0],
+          ),
+        ),
+      );
+
+      // Empty load fields with no history show blank hints.
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_0_load')))
+            .decoration
+            ?.hintText,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_load')))
+            .decoration
+            ?.hintText,
+        isNull,
+      );
+
+      // Empty reps fields show expected reps hint from program spec.
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_0_reps')))
+            .decoration
+            ?.hintText,
+        '8-12',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_reps')))
+            .decoration
+            ?.hintText,
+        '8-12',
+      );
+
+      // Typing set 1 load updates set 2 inherited load hint.
+      await tester.enterText(find.byKey(const Key('set_0_load')), '5');
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_load')))
+            .decoration
+            ?.hintText,
+        '5',
+      );
+
+      // Add a 3rd set then remove it.
+      await tester.ensureVisible(find.text('Add Set'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Set'));
+      await tester.pump();
+      expect(find.byKey(const Key('set_2_load')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('set_2_remove')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('set_2_remove')));
+      await tester.pump();
+      expect(find.byKey(const Key('set_2_load')), findsNothing);
+
+      // Log 5 x 15 and 7.5 x 17 on separate rows.
+      await tester.enterText(find.byKey(const Key('set_0_reps')), '15');
+      await tester.enterText(find.byKey(const Key('set_1_load')), '7.5');
+      await tester.enterText(find.byKey(const Key('set_1_reps')), '17');
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final saved = controller.workoutLog.sessions['w1_upper1'];
+      expect(saved, isNotNull);
+      final ex = saved!.exercises.first;
+      expect(ex.loadText, '5, 7.5');
+      expect(ex.repsText, '15, 17');
+      expect(ex.sets.length, 2);
+      expect(ex.sets[0].loadKg, 5.0);
+      expect(ex.sets[0].reps, 15);
+      expect(ex.sets[1].loadKg, 7.5);
+      expect(ex.sets[1].reps, 17);
+
+      // Reopening the session populates each set on its own row.
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: SessionLoggerScreen(
+            controller: controller,
+            program: program,
+            week: 1,
+            day: program.weeks[0].days[0],
+          ),
+        ),
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_0_load')))
+            .controller
+            ?.text,
+        '5',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_0_reps')))
+            .controller
+            ?.text,
+        '15',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_load')))
+            .controller
+            ?.text,
+        '7.5',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_reps')))
+            .controller
+            ?.text,
+        '17',
+      );
+    },
+  );
+
+  testWidgets(
+    'shows previous session recorded loads as per-set hints and falls back across days',
+    (tester) async {
+      final program = _sampleProgram();
+      final controller = TrackerController();
+
+      // Save week 1 with multi-load sets 5 and 7.5.
+      await controller.saveSession(
+        SessionRecord(
+          week: 1,
+          dayKey: 'upper1',
+          profile: 'gym',
+          date: '2026-01-05',
+          updatedAt: DateTime.parse('2026-01-05T10:00:00Z'),
+          exercises: const [
+            ExerciseLog(
+              exerciseName: 'Incline DB Press',
+              loadText: '5, 7.5',
+              repsText: '15, 17',
+              sets: [
+                SetEntry(setNumber: 1, loadKg: 5.0, reps: 15, isDropSet: false),
+                SetEntry(setNumber: 2, loadKg: 7.5, reps: 17, isDropSet: false),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SessionLoggerScreen(
+            controller: controller,
+            program: program,
+            week: 2,
+            day: program.weeks[1].days[0],
+          ),
+        ),
+      );
+
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_0_load')))
+            .decoration
+            ?.hintText,
+        '5',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_load')))
+            .decoration
+            ?.hintText,
+        '7.5',
+      );
+
+      // Typing into set 1 overrides set 2 hint with current session load.
+      await tester.enterText(find.byKey(const Key('set_0_load')), '6');
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_load')))
+            .decoration
+            ?.hintText,
+        '6',
+      );
+
+      // Fallback across days when same dayKey has no prior log.
+      final crossDayController = TrackerController();
+      await crossDayController.saveSession(
+        SessionRecord(
+          week: 1,
+          dayKey: 'other_day',
+          profile: 'gym',
+          date: '2026-01-03',
+          updatedAt: DateTime.parse('2026-01-03T10:00:00Z'),
+          exercises: const [
+            ExerciseLog(
+              exerciseName: 'Incline DB Press',
+              loadText: '12.5 kg',
+              repsText: '10, 9',
+              sets: [],
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: SessionLoggerScreen(
+            controller: crossDayController,
+            program: program,
+            week: 1,
+            day: program.weeks[0].days[0],
+          ),
+        ),
+      );
+
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_0_load')))
+            .decoration
+            ?.hintText,
+        '12.5 kg',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_load')))
+            .decoration
+            ?.hintText,
+        '12.5 kg',
+      );
+    },
+  );
+
+  testWidgets(
+    'Save keeps session logger open while Save & Close persists and pops',
+    (tester) async {
+      final program = _sampleProgram();
+      final controller = TrackerController();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SessionLoggerScreen(
+                          controller: controller,
+                          program: program,
+                          week: 1,
+                          day: program.weeks[0].days[0],
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open Logger'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Logger'));
+      await tester.pumpAndSettle();
+
+      // Save first set without closing.
+      await tester.enterText(find.byKey(const Key('set_0_load')), '10');
+      await tester.enterText(find.byKey(const Key('set_0_reps')), '12');
+      await tester.tap(find.byKey(const Key('appbar_save')));
+      await tester.pumpAndSettle();
+
+      // Logger stays open and session is persisted.
+      expect(find.text('Incline DB Press'), findsOneWidget);
+      expect(find.text('Open Logger'), findsNothing);
+      final afterFirstSave = controller.workoutLog.sessions['w1_upper1'];
+      expect(afterFirstSave, isNotNull);
+      expect(afterFirstSave!.exercises.first.loadText, '10');
+      expect(afterFirstSave.exercises.first.repsText, '12');
+
+      // Log second set and tap Save & Close.
+      await tester.enterText(find.byKey(const Key('set_1_load')), '12.5');
+      await tester.enterText(find.byKey(const Key('set_1_reps')), '10');
+      await tester.tap(find.byKey(const Key('appbar_save_close')));
+      await tester.pumpAndSettle();
+
+      // Logger pops back and updated session is saved.
+      expect(find.text('Open Logger'), findsOneWidget);
+      final afterSecondSave = controller.workoutLog.sessions['w1_upper1'];
+      expect(afterSecondSave, isNotNull);
+      expect(afterSecondSave!.exercises.first.loadText, '10, 12.5');
+      expect(afterSecondSave.exercises.first.repsText, '12, 10');
+    },
+  );
 }
