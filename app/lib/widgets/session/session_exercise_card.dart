@@ -270,9 +270,7 @@ class SessionExerciseCard extends StatelessWidget {
                   final recordedPrevLoad = previousLoadHintForSet(prevEx, i);
                   final loadHint = currentPrevLoad.isNotEmpty
                       ? currentPrevLoad
-                      : (recordedPrevLoad.isNotEmpty
-                            ? recordedPrevLoad
-                            : (i == 0 ? '10 kg, BW' : 'Same as prev'));
+                      : (recordedPrevLoad.isNotEmpty ? recordedPrevLoad : null);
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(

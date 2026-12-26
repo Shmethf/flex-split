@@ -612,6 +612,22 @@ void main() {
         ),
       );
 
+      // Empty load fields with no history show blank hints.
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_0_load')))
+            .decoration
+            ?.hintText,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('set_1_load')))
+            .decoration
+            ?.hintText,
+        isNull,
+      );
+
       // Empty reps fields show expected reps hint from program spec.
       expect(
         tester
