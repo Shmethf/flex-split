@@ -249,7 +249,7 @@ class SessionLoggerScreen extends StatefulWidget {
 }
 
 class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
-  late final bool _isExistingSession;
+  late bool _isExistingSession;
   late String _selectedProfile;
   late final TextEditingController _dateController;
   late final TextEditingController _timeController;
@@ -645,7 +645,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
     }
   }
 
-  Future<void> _saveSession() async {
+  Future<void> _saveSession({required bool closeAfterSave}) async {
     if (_isSaving) {
       return;
     }
@@ -702,7 +702,6 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
     await widget.controller.saveSession(record);
 
     if (mounted) {
-      _isDirty = false;
       final prSuffix = prExercises.isNotEmpty
           ? ' | New PR: ${prExercises.join(', ')}'
           : '';
@@ -713,7 +712,16 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
           ),
         ),
       );
-      navigator.pop();
+      if (closeAfterSave) {
+        _isDirty = false;
+        navigator.pop();
+      } else {
+        setState(() {
+          _isSaving = false;
+          _isDirty = false;
+          _isExistingSession = true;
+        });
+      }
     }
   }
 
@@ -756,11 +764,33 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                     onPressed: _isSaving ? null : _confirmClearSession,
                   ),
                 Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: OutlinedButton.icon(
+                    key: const Key('appbar_save'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: _isSaving
+                        ? null
+                        : () => _saveSession(closeAfterSave: false),
+                    icon: const Icon(Icons.save_outlined, size: 18),
+                    label: const Text('Save'),
+                  ),
+                ),
+                Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: FilledButton.icon(
-                    onPressed: _isSaving ? null : _saveSession,
-                    icon: const Icon(Icons.save),
-                    label: const Text('Save'),
+                    key: const Key('appbar_save_close'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: _isSaving
+                        ? null
+                        : () => _saveSession(closeAfterSave: true),
+                    icon: const Icon(Icons.check, size: 18),
+                    label: const Text('Save & Close'),
                   ),
                 ),
               ],
@@ -963,10 +993,30 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                   label: const Text('Add Exercise'),
                 ),
                 const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _isSaving ? null : _saveSession,
-                  icon: const Icon(Icons.save),
-                  label: Text(_isSaving ? 'Saving...' : 'Save Session'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const Key('bottom_save'),
+                        onPressed: _isSaving
+                            ? null
+                            : () => _saveSession(closeAfterSave: false),
+                        icon: const Icon(Icons.save_outlined),
+                        label: Text(_isSaving ? 'Saving...' : 'Save Progress'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const Key('bottom_save_close'),
+                        onPressed: _isSaving
+                            ? null
+                            : () => _saveSession(closeAfterSave: true),
+                        icon: const Icon(Icons.check),
+                        label: Text(_isSaving ? 'Saving...' : 'Save & Close'),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 24),
               ],

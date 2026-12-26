@@ -842,4 +842,68 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Save keeps session logger open while Save & Close persists and pops',
+    (tester) async {
+      final program = _sampleProgram();
+      final controller = TrackerController();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => SessionLoggerScreen(
+                          controller: controller,
+                          program: program,
+                          week: 1,
+                          day: program.weeks[0].days[0],
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open Logger'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Logger'));
+      await tester.pumpAndSettle();
+
+      // Save first set without closing.
+      await tester.enterText(find.byKey(const Key('set_0_load')), '10');
+      await tester.enterText(find.byKey(const Key('set_0_reps')), '12');
+      await tester.tap(find.byKey(const Key('appbar_save')));
+      await tester.pumpAndSettle();
+
+      // Logger stays open and session is persisted.
+      expect(find.text('Incline DB Press'), findsOneWidget);
+      expect(find.text('Open Logger'), findsNothing);
+      final afterFirstSave = controller.workoutLog.sessions['w1_upper1'];
+      expect(afterFirstSave, isNotNull);
+      expect(afterFirstSave!.exercises.first.loadText, '10');
+      expect(afterFirstSave.exercises.first.repsText, '12');
+
+      // Log second set and tap Save & Close.
+      await tester.enterText(find.byKey(const Key('set_1_load')), '12.5');
+      await tester.enterText(find.byKey(const Key('set_1_reps')), '10');
+      await tester.tap(find.byKey(const Key('appbar_save_close')));
+      await tester.pumpAndSettle();
+
+      // Logger pops back and updated session is saved.
+      expect(find.text('Open Logger'), findsOneWidget);
+      final afterSecondSave = controller.workoutLog.sessions['w1_upper1'];
+      expect(afterSecondSave, isNotNull);
+      expect(afterSecondSave!.exercises.first.loadText, '10, 12.5');
+      expect(afterSecondSave.exercises.first.repsText, '12, 10');
+    },
+  );
 }
