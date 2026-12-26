@@ -7,6 +7,9 @@ import '../models/workout_models.dart';
 import '../services/analytics.dart';
 import '../state/tracker_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/session/session_dialogs.dart';
+import '../widgets/session/session_exercise_card.dart';
+import '../widgets/session/session_rest_timer_card.dart';
 
 List<SetEntry> parseSetEntries(String loadText, String repsText) {
   final loadLower = loadText.trim().toLowerCase();
@@ -82,43 +85,13 @@ class SessionLoggerScreen extends StatefulWidget {
   State<SessionLoggerScreen> createState() => _SessionLoggerScreenState();
 }
 
-class _EditableExercise {
-  _EditableExercise({
-    required this.name,
-    this.profileOverride,
-    this.target,
-    this.mode,
-    this.spec,
-    required String loadText,
-    required String repsText,
-    required String rpeText,
-  }) : loadController = TextEditingController(text: loadText),
-       repsController = TextEditingController(text: repsText),
-       rpeController = TextEditingController(text: rpeText);
-
-  String name;
-  String? profileOverride;
-  String? target;
-  String? mode;
-  ExerciseSpec? spec;
-  final TextEditingController loadController;
-  final TextEditingController repsController;
-  final TextEditingController rpeController;
-
-  void dispose() {
-    loadController.dispose();
-    repsController.dispose();
-    rpeController.dispose();
-  }
-}
-
 class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
   late final bool _isExistingSession;
   late String _selectedProfile;
   late final TextEditingController _dateController;
   late final TextEditingController _timeController;
   late final TextEditingController _notesController;
-  final List<_EditableExercise> _exercises = [];
+  final List<EditableSessionExercise> _exercises = [];
   bool _isSaving = false;
   bool _isDirty = false;
 
@@ -167,7 +140,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
       for (var i = 0; i < existing.exercises.length; i++) {
         final ex = existing.exercises[i];
         _exercises.add(
-          _EditableExercise(
+          EditableSessionExercise(
             name: ex.exerciseName,
             profileOverride: ex.profileOverride,
             target: ex.target,
@@ -250,7 +223,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
       final target =
           '${spec.workingSets ?? 1} x ${spec.targetReps ?? 'target'}';
       _exercises.add(
-        _EditableExercise(
+        EditableSessionExercise(
           name: spec.name,
           target: target,
           mode: spec.mode,
@@ -302,12 +275,12 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
   Future<void> _showAddExerciseDialog() async {
     final result = await showDialog<({String name, String target})>(
       context: context,
-      builder: (_) => const _AddExerciseDialog(),
+      builder: (_) => const SessionAddExerciseDialog(),
     );
     if (result != null && result.name.isNotEmpty && mounted) {
       setState(() {
         _exercises.add(
-          _EditableExercise(
+          EditableSessionExercise(
             name: result.name,
             target: result.target.isEmpty ? null : result.target,
             loadText: '',
@@ -360,7 +333,7 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
     return null;
   }
 
-  Future<void> _showSwapDialog(_EditableExercise exercise) async {
+  Future<void> _showSwapDialog(EditableSessionExercise exercise) async {
     final options = <String>[
       if (exercise.spec?.sub1 != null && exercise.spec!.sub1!.trim().isNotEmpty)
         exercise.spec!.sub1!,
@@ -370,8 +343,10 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
 
     final chosen = await showDialog<String>(
       context: context,
-      builder: (_) =>
-          _SwapExerciseDialog(initialName: exercise.name, options: options),
+      builder: (_) => SessionSwapExerciseDialog(
+        initialName: exercise.name,
+        options: options,
+      ),
     );
 
     if (chosen != null && mounted) {
@@ -587,7 +562,14 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
             body: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                _buildRestTimerCard(context),
+                SessionRestTimerCard(
+                  secondsLeft: _restSecondsLeft,
+                  completed: _restCompleted,
+                  formattedDuration: formatRestDuration(_restSecondsLeft),
+                  onStart: _startRestTimer,
+                  onAddSeconds: _addRestSeconds,
+                  onStop: _stopRestTimer,
+                ),
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
@@ -689,12 +671,52 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
                 ),
                 const SizedBox(height: 12),
                 for (var i = 0; i < _exercises.length; i++) ...[
-                  _buildExerciseCard(
-                    context,
-                    index: i,
-                    item: _exercises[i],
-                    prevSession: prevSession,
-                    profiles: profiles,
+                  Builder(
+                    builder: (_) {
+                      final item = _exercises[i];
+                      final prevEx = _matchPreviousExercise(
+                        prevSession,
+                        i,
+                        item.name,
+                      );
+                      return SessionExerciseCard(
+                        item: item,
+                        prevSession: prevSession,
+                        prevExercise: prevEx,
+                        profiles: profiles,
+                        onSwap: () => _showSwapDialog(item),
+                        onRemove: () => _removeExercise(i),
+                        onFieldChanged: _markDirty,
+                        onApplyPrevious: () {
+                          if (prevEx == null) {
+                            return;
+                          }
+                          setState(() {
+                            item.loadController.text = prevEx.loadText;
+                            item.repsController.text = prevEx.repsText;
+                            _isDirty = true;
+                          });
+                        },
+                        onAdjustLoad: (delta) {
+                          final next = adjustLoadText(
+                            item.loadController.text,
+                            delta,
+                          );
+                          if (next != item.loadController.text) {
+                            setState(() {
+                              item.loadController.text = next;
+                              _isDirty = true;
+                            });
+                          }
+                        },
+                        onProfileOverrideChanged: (value) {
+                          setState(() {
+                            item.profileOverride = value;
+                            _isDirty = true;
+                          });
+                        },
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -713,447 +735,6 @@ class _SessionLoggerScreenState extends State<SessionLoggerScreen> {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRestTimerCard(BuildContext context) {
-    final active = _restSecondsLeft > 0;
-    final done = _restCompleted && !active;
-    return Card(
-      color: active
-          ? const Color(0xFF0C2A47)
-          : (done ? const Color(0xFF064E3B) : null),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Icon(
-              done ? Icons.check_circle_outline : Icons.timer_outlined,
-              size: 20,
-              color: done ? const Color(0xFF34D399) : null,
-            ),
-            Text(
-              active
-                  ? formatRestDuration(_restSecondsLeft)
-                  : (done ? 'Rest Done!' : 'Rest Timer'),
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: active
-                    ? const Color(0xFF38BDF8)
-                    : (done ? const Color(0xFF34D399) : null),
-              ),
-            ),
-            ActionChip(
-              label: const Text('90s'),
-              onPressed: () => _startRestTimer(90),
-            ),
-            ActionChip(
-              label: const Text('2m'),
-              onPressed: () => _startRestTimer(120),
-            ),
-            ActionChip(
-              label: const Text('3m'),
-              onPressed: () => _startRestTimer(180),
-            ),
-            if (active) ...[
-              ActionChip(
-                label: const Text('+30s'),
-                onPressed: () => _addRestSeconds(30),
-              ),
-              ActionChip(label: const Text('Stop'), onPressed: _stopRestTimer),
-            ],
-            if (done)
-              ActionChip(
-                label: const Text('Dismiss'),
-                onPressed: _stopRestTimer,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildExerciseCard(
-    BuildContext context, {
-    required int index,
-    required _EditableExercise item,
-    required SessionRecord? prevSession,
-    required List<ProfileSpec> profiles,
-  }) {
-    final prevEx = _matchPreviousExercise(prevSession, index, item.name);
-    final spec = item.spec;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.name,
-                        style: Theme.of(context).textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${item.target ?? '-'}${item.mode != null ? '  |  ${item.mode}' : ''}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => _showSwapDialog(item),
-                  icon: const Icon(Icons.swap_horiz, size: 18),
-                  label: const Text('Swap'),
-                ),
-                IconButton(
-                  tooltip: 'Remove exercise',
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  onPressed: () => _removeExercise(index),
-                ),
-              ],
-            ),
-            if (prevEx != null && prevSession != null) ...[
-              const SizedBox(height: 6),
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: () {
-                  setState(() {
-                    item.loadController.text = prevEx.loadText;
-                    item.repsController.text = prevEx.repsText;
-                    _isDirty = true;
-                  });
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0F172A),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.content_copy,
-                        size: 13,
-                        color: Color(0xFF38BDF8),
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          'Prev (W${prevSession.week}): ${prevEx.repsText} @ ${prevEx.loadText} (tap to fill)',
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: const Color(0xFF38BDF8)),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: item.loadController,
-                    onChanged: (_) => _markDirty(),
-                    decoration: const InputDecoration(
-                      labelText: 'Load',
-                      hintText: '10 kg/cable, BW',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: item.repsController,
-                    onChanged: (_) => _markDirty(),
-                    decoration: const InputDecoration(
-                      labelText: 'Reps',
-                      hintText: '10, 10',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: item.rpeController,
-                    onChanged: (_) => _markDirty(),
-                    decoration: const InputDecoration(
-                      labelText: 'RPE',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  label: const Text('-2.5 kg'),
-                  onPressed: () {
-                    final next = adjustLoadText(item.loadController.text, -2.5);
-                    if (next != item.loadController.text) {
-                      setState(() {
-                        item.loadController.text = next;
-                        _isDirty = true;
-                      });
-                    }
-                  },
-                ),
-                ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  label: const Text('+2.5 kg'),
-                  onPressed: () {
-                    final next = adjustLoadText(item.loadController.text, 2.5);
-                    if (next != item.loadController.text) {
-                      setState(() {
-                        item.loadController.text = next;
-                        _isDirty = true;
-                      });
-                    }
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String?>(
-              initialValue: item.profileOverride,
-              decoration: const InputDecoration(
-                labelText: 'Profile Override',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('Same as day'),
-                ),
-                for (final p in profiles)
-                  DropdownMenuItem<String?>(value: p.key, child: Text(p.label)),
-              ],
-              onChanged: (value) {
-                setState(() {
-                  item.profileOverride = value;
-                  _isDirty = true;
-                });
-              },
-            ),
-            if (spec != null) ...[
-              const SizedBox(height: 4),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text(
-                  'Setup & Cues',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (spec.warmupSets != null)
-                            Text('Warm-up sets: ${spec.warmupSets}'),
-                          if (spec.rest != null) Text('Rest: ${spec.rest}'),
-                          if (spec.sub1 != null) Text('Sub 1: ${spec.sub1}'),
-                          if (spec.sub2 != null) Text('Sub 2: ${spec.sub2}'),
-                          if (spec.notes != null) ...[
-                            const SizedBox(height: 4),
-                            Text(spec.notes!),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AddExerciseDialog extends StatefulWidget {
-  const _AddExerciseDialog();
-
-  @override
-  State<_AddExerciseDialog> createState() => _AddExerciseDialogState();
-}
-
-class _AddExerciseDialogState extends State<_AddExerciseDialog> {
-  final _nameController = TextEditingController();
-  final _targetController = TextEditingController(text: '2 x 10-12');
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _targetController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.of(context).maybePop(),
-      },
-      child: Focus(
-        autofocus: true,
-        child: AlertDialog(
-          title: const Text('Add Exercise'),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: _nameController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Exercise name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _targetController,
-                  decoration: const InputDecoration(
-                    labelText: 'Target (e.g. 2 x 10-12)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final name = _nameController.text.trim();
-                final target = _targetController.text.trim();
-                Navigator.of(context)
-                    .pop(name.isEmpty ? null : (name: name, target: target));
-              },
-              child: const Text('Add'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SwapExerciseDialog extends StatefulWidget {
-  const _SwapExerciseDialog({required this.initialName, required this.options});
-
-  final String initialName;
-  final List<String> options;
-
-  @override
-  State<_SwapExerciseDialog> createState() => _SwapExerciseDialogState();
-}
-
-class _SwapExerciseDialogState extends State<_SwapExerciseDialog> {
-  late final TextEditingController _customController;
-
-  @override
-  void initState() {
-    super.initState();
-    _customController = TextEditingController(text: widget.initialName);
-  }
-
-  @override
-  void dispose() {
-    _customController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.of(context).maybePop(),
-      },
-      child: Focus(
-        autofocus: true,
-        child: AlertDialog(
-          title: const Text('Swap Exercise'),
-          content: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final opt in widget.options)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(opt),
-                      child: Text(opt, textAlign: TextAlign.center),
-                    ),
-                  ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _customController,
-                  decoration: const InputDecoration(
-                    labelText: 'Custom exercise name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final text = _customController.text.trim();
-                Navigator.of(context).pop(text.isEmpty ? null : text);
-              },
-              child: const Text('Apply'),
-            ),
-          ],
         ),
       ),
     );

@@ -24,7 +24,8 @@ pub trait SessionStore: Send + Sync {
     fn load_workout_log(&self) -> Result<WorkoutLog, StoreError>;
     fn get_session(&self, week: u32, day_key: &str) -> Result<Option<SessionRecord>, StoreError>;
     fn upsert_session(&self, session: SessionRecord) -> Result<SessionRecord, StoreError>;
-    fn delete_session(&self, week: u32, day_key: &str) -> Result<bool, StoreError>;
+    fn delete_session(&self, week: u32, day_key: &str)
+        -> Result<Option<SessionRecord>, StoreError>;
     fn merge_sessions(
         &self,
         incoming: BTreeMap<String, SessionRecord>,
@@ -161,18 +162,22 @@ impl SessionStore for JsonSessionStore {
         Ok(session)
     }
 
-    fn delete_session(&self, week: u32, day_key: &str) -> Result<bool, StoreError> {
+    fn delete_session(
+        &self,
+        week: u32,
+        day_key: &str,
+    ) -> Result<Option<SessionRecord>, StoreError> {
         let _guard = self
             .lock
             .write()
             .map_err(|_| StoreError::Config("store lock poisoned".to_string()))?;
         let mut log = self.read_workout_log_unlocked()?;
         let key = format!("w{week}_{}", day_key.trim());
-        if log.sessions.remove(&key).is_some() {
+        if let Some(removed) = log.sessions.remove(&key) {
             self.write_workout_log_atomic_unlocked(&log)?;
-            Ok(true)
+            Ok(Some(removed))
         } else {
-            Ok(false)
+            Ok(None)
         }
     }
 
@@ -276,30 +281,30 @@ mod tests {
     }
 
     #[test]
-    fn delete_session_removes_existing_and_returns_false_when_missing() {
+    fn delete_session_removes_existing_and_returns_none_when_missing() {
         let dir = tempdir().expect("tempdir should be created");
         let store = JsonSessionStore::new(dir.path());
 
         let missing = store
             .delete_session(1, "upper1")
             .expect("delete on missing should succeed");
-        assert!(!missing);
+        assert!(missing.is_none());
 
         let session = sample_session(1, "upper1", "gym", "2026-01-05T10:00:00Z");
         store
-            .upsert_session(session)
+            .upsert_session(session.clone())
             .expect("upsert should succeed");
 
         let removed = store
             .delete_session(1, "upper1")
             .expect("delete on existing should succeed");
-        assert!(removed);
+        assert_eq!(removed, Some(session));
         assert!(store.get_session(1, "upper1").unwrap().is_none());
 
         let removed_again = store
             .delete_session(1, "upper1")
             .expect("second delete should succeed");
-        assert!(!removed_again);
+        assert!(removed_again.is_none());
     }
 
     #[test]

@@ -55,6 +55,7 @@ Edit ports (`SERVER_PORT`), route prefix (`API_PREFIX`), CORS origins, optional 
 .\run_dev.ps1 -Mode test      # Full Rust + Flutter lint, format, and test gate
 .\run_dev.ps1 -Mode build     # Release builds for backend + Windows desktop
 .\run_dev.ps1 -Mode apk       # Android release APK
+.\run_dev.ps1 -Mode clean     # Remove Rust target and Flutter build caches
 ```
 
 **Linux / macOS (bash/zsh):**

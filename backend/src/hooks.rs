@@ -51,6 +51,29 @@ impl SyncHooks {
         .await
         .map_err(|err| StoreError::Config(format!("sync hook task failed: {err}")))?
     }
+
+    pub async fn run_after_delete(&self, session: &SessionRecord) -> Result<bool, StoreError> {
+        if !self.is_enabled() {
+            return Ok(false);
+        }
+
+        let export_dir = self.markdown_export_dir.clone();
+        let hook_cmd = self.post_sync_hook.clone();
+        let workdir = self.workdir.clone();
+        let session_owned = session.clone();
+
+        tokio::task::spawn_blocking(move || {
+            if let Some(dir) = export_dir.as_deref() {
+                delete_session_markdown(dir, &session_owned)?;
+            }
+            if let Some(cmd) = hook_cmd.as_deref() {
+                run_post_sync_hook(cmd, &workdir)?;
+            }
+            Ok::<bool, StoreError>(true)
+        })
+        .await
+        .map_err(|err| StoreError::Config(format!("sync hook task failed: {err}")))?
+    }
 }
 
 pub fn sanitize_segment(raw: &str) -> Result<String, StoreError> {
@@ -140,6 +163,26 @@ pub fn export_session_markdown(
 
     fs::rename(&tmp_path, &target_path)?;
     Ok(target_path)
+}
+
+pub fn delete_session_markdown(
+    export_dir: &Path,
+    session: &SessionRecord,
+) -> Result<bool, StoreError> {
+    let profile = sanitize_segment(&session.profile)?;
+    let date = sanitize_segment(&session.date)?;
+    let day_key = sanitize_segment(&session.day_key)?;
+
+    let target_path = export_dir
+        .join(profile)
+        .join("logs")
+        .join(format!("{date}_{day_key}.md"));
+
+    match fs::remove_file(&target_path) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err.into()),
+    }
 }
 
 pub fn run_post_sync_hook(command: &str, workdir: &Path) -> Result<(), StoreError> {
@@ -246,6 +289,40 @@ mod tests {
         );
         assert!(
             export_session_markdown(dir.path(), &sample_session("gym", "upper1/../../x")).is_err()
+        );
+    }
+
+    #[test]
+    fn delete_session_markdown_removes_existing_and_ignores_missing() {
+        let dir = tempdir().unwrap();
+        let session = sample_session("calisthenics", "upper1");
+
+        let missing =
+            delete_session_markdown(dir.path(), &session).expect("missing file should return Ok");
+        assert!(!missing);
+
+        let path =
+            export_session_markdown(dir.path(), &session).expect("markdown export should succeed");
+        assert!(path.exists());
+
+        let removed =
+            delete_session_markdown(dir.path(), &session).expect("existing file should be removed");
+        assert!(removed);
+        assert!(!path.exists());
+
+        let removed_again = delete_session_markdown(dir.path(), &session)
+            .expect("second delete should return Ok(false)");
+        assert!(!removed_again);
+    }
+
+    #[test]
+    fn delete_session_markdown_rejects_path_traversal_segments() {
+        let dir = tempdir().unwrap();
+        assert!(
+            delete_session_markdown(dir.path(), &sample_session("../escape", "upper1")).is_err()
+        );
+        assert!(
+            delete_session_markdown(dir.path(), &sample_session("gym", "upper1/../../x")).is_err()
         );
     }
 
