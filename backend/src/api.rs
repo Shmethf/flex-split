@@ -259,7 +259,10 @@ async fn delete_session(
     Path((week, day_key)): Path<(u32, String)>,
 ) -> Result<Json<DeleteSessionResponse>, ApiError> {
     let trimmed_day = day_key.trim();
-    if state.store.delete_session(week, trimmed_day)? {
+    if let Some(removed) = state.store.delete_session(week, trimmed_day)? {
+        SyncHooks::from_config(&state.config)
+            .run_after_delete(&removed)
+            .await?;
         Ok(Json(DeleteSessionResponse {
             deleted: true,
             session_key: format!("w{week}_{trimmed_day}"),
@@ -585,6 +588,47 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(del_again.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn delete_session_removes_exported_markdown_file() {
+        let dir = tempdir().unwrap();
+        let export_dir = dir.path().join("exports");
+        let mut state = test_state(dir.path().to_path_buf(), "/api", None);
+        state.config.markdown_export_dir = Some(export_dir.clone());
+        let session = sample_session(1, "upper2", "vitruvian", "2026-01-05T10:00:00Z");
+
+        let put_resp = build_router(state.clone())
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::PUT)
+                    .uri("/api/sessions/1/upper2")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::to_vec(&session).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(put_resp.status(), StatusCode::OK);
+
+        let exported_path = export_dir
+            .join("vitruvian")
+            .join("logs")
+            .join("2026-01-05_upper2.md");
+        assert!(exported_path.exists());
+
+        let del_resp = build_router(state)
+            .oneshot(
+                HttpRequest::builder()
+                    .method(Method::DELETE)
+                    .uri("/api/sessions/1/upper2")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(del_resp.status(), StatusCode::OK);
+        assert!(!exported_path.exists());
     }
 
     #[tokio::test]
